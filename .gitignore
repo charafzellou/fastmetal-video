@@ -1,0 +1,18 @@
+# Created by setup.sh
+/FastVideo/
+/models/
+/.venv/
+/.cache/
+/vtpost/vtpost
+/vtpost/faces
+/vtpost/.*.new
+
+# Your images, clips and notes: never published
+/inputs/
+/outputs/
+/logs/
+/local/
+
+__pycache__/
+.pytest_cache/
+.DS_Store

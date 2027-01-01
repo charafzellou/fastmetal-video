@@ -1,0 +1,2287 @@
+diff --git a/docs-site/navigation.json b/docs-site/navigation.json
+index 1531305..ecef918 100644
+--- a/docs-site/navigation.json
++++ b/docs-site/navigation.json
+@@ -101,6 +101,10 @@
+             "label": "FastH3 Omni on consumer GPUs",
+             "href": "/inference/fasth3_omniref"
+           },
++          {
++            "label": "FastMetal image-to-video",
++            "href": "/inference/fastmetal_i2v"
++          },
+           {
+             "label": "FastH3 Omni on Apple silicon",
+             "href": "/inference/fasth3_omniref_mlx"
+diff --git a/docs/assets/cookbook-recipes.json b/docs/assets/cookbook-recipes.json
+index 94ea440..a155ae3 100644
+--- a/docs/assets/cookbook-recipes.json
++++ b/docs/assets/cookbook-recipes.json
+@@ -111,9 +111,9 @@
+       "id": "fastmetal-5b-mlx",
+       "family": "wan",
+       "stage": "inference",
+-      "task": "Text to video",
++      "task": "Text or image to video",
+       "label": "FastMetal 5B",
+-      "summary": "Run the released Wan2.2 5B FastMetal checkpoint as MLX T2V with MLX DiT denoising and MLX TAEHV decode. The CUDA Wan2.2 TI2V 5B recipe is the image-capable path.",
++      "summary": "Run the released Wan2.2 5B FastMetal checkpoint with MLX DiT denoising and MLX TAEHV decode. Add --image to animate a start image.",
+       "model": "FastVideo/FastMetal-5B-QAD",
+       "source": "examples/inference/basic/mlx_wan22_generate.py",
+       "command": "hf download FastVideo/FastMetal-5B-QAD --local-dir ./FastMetal-5B-QAD\npython examples/inference/basic/mlx_wan22_generate.py --mlx-checkpoint ./FastMetal-5B-QAD --text-encoder-root ./FastMetal-5B-QAD --vae-root ./FastMetal-5B-QAD/vae --height 704 --width 1280 --num-frames 81 --prompt \"A cinematic portrait with soft neon lighting and smooth camera motion.\" --output-path ./outputs/fastmetal_5b.mp4",
+@@ -129,9 +129,9 @@
+       },
+       "evidence": "Verified",
+       "expected_artifact": "MP4 video at outputs/fastmetal_5b.mp4",
+-      "modes": ["T2V", "temporal --fast", "spatial --fast-spatial", "two-pass --refine"],
++      "modes": ["T2V", "I2V", "temporal --fast", "spatial --fast-spatial", "two-pass --refine"],
+       "limitations": [
+-        "The checked-in MLX example is T2V. Image-to-video is not in mlx_wan22_generate.py. Add --fast, --fast-spatial, or --refine on the same script."
++        "The recorded hardware and memory are for T2V. Add --image PATH for image-to-video, and --fast, --fast-spatial, or --refine for speed, on the same script. Image-to-video raises color saturation with this checkpoint; docs/inference/fastmetal_i2v.md lists its limits."
+       ]
+     },
+     {
+diff --git a/docs/contributing/activation_trace.md b/docs/contributing/activation_trace.md
+index 43439f9..cee77c0 100644
+--- a/docs/contributing/activation_trace.md
++++ b/docs/contributing/activation_trace.md
+@@ -40,9 +40,12 @@ FASTVIDEO_TRACE_ACTIVATIONS=1 \
+ FASTVIDEO_TRACE_LAYERS="^block\.layers\.[0-9]+$" \
+ FASTVIDEO_TRACE_STATS="abs_mean,sum,max,shape" \
+ FASTVIDEO_TRACE_OUTPUT="/tmp/fv_trace.jsonl" \
+-python examples/inference/basic/basic_magi_human.py
++python <your_inference_script.py>
+ ```
+ 
++The layer filter above matches the MagiHuman transformer. Adapt it to the module
++names of your model.
++
+ Each line in `/tmp/fv_trace.jsonl` is a JSON record:
+ 
+ ```json
+@@ -245,8 +248,7 @@ up afterward with `git stash` or `git checkout HEAD -- <file>`.
+ 
+ **Option 2: Wrapper script**. Write a small Python harness that imports the
+ upstream model, walks its `named_modules()`, and attaches hooks externally.
+-This is the same pattern used in
+-`tests/local_tests/transformers/_debug_magi_human_block_parity.py`.
++`tests/local_tests/flux2/debug_flux2_klein_tp_trace.py` uses this pattern.
+ 
+ ## Future extensions (design only, not yet implemented)
+ 
+diff --git a/docs/contributing/testing.md b/docs/contributing/testing.md
+index 5bc5bd3..488fd21 100644
+--- a/docs/contributing/testing.md
++++ b/docs/contributing/testing.md
+@@ -62,7 +62,7 @@ See [CI/CD Architecture](ci_architecture.md) for direct-rerun and skip semantics
+ 
+ For Wan, one command enforces the local ordering and stops on failure:
+ 
+-The initial contracts include `tests/api/test_wan_definitions.py`: all registered
++The initial contracts include `fastvideo/tests/api/test_wan_definitions.py`: all registered
+ Wan aliases, local-manifest detector precedence, sampling/precision defaults,
+ config isolation, and legacy serialized-config compatibility. These require no
+ weights or Hub access; the current package import still needs its prepared
+diff --git a/docs/cookbook/minimax-h3.md b/docs/cookbook/minimax-h3.md
+index 55ed818..9d8efd2 100644
+--- a/docs/cookbook/minimax-h3.md
++++ b/docs/cookbook/minimax-h3.md
+@@ -8,7 +8,7 @@
+     <p>
+       CUDA covers T2VA, FL2VA, and Ref2VA on the full checkpoint, plus FastH3
+       V1 and FastH3 V2, plus CompactH3 NVFP4 on one Blackwell GPU. FastH3 V1 also has a DGX Spark runtime with
+-      a 1-Spark or 2-Spark device row. MLX is T2VA only: V1 and V2.
++      a 1-Spark or 2-Spark device row. MLX covers T2VA with V1 and V2, and Ref2VA with FastH3 OmniRef.
+       Temporal <code>--fast</code>, spatial <code>--fast-spatial</code>, and opt-in VSA are flags on the same
+       MLX script, not extra recipes.
+     </p>
+@@ -34,8 +34,8 @@
+           </tr>
+           <tr>
+             <td>Ref2VA</td>
+-            <td>Full H3</td>
+-            <td>Not wired</td>
++            <td>Full H3, FastH3 OmniRef</td>
++            <td><a href="../../inference/fasth3_omniref_mlx/">FastH3 OmniRef</a> after a local DiT conversion</td>
+           </tr>
+           <tr>
+             <td>Temporal <code>--fast</code></td>
+@@ -124,7 +124,7 @@ cd FastVideo</code></pre>
+       <ul>
+         <li>The full CUDA H3 examples request four GPUs by default. Their sources do not claim a GPU model or memory minimum.</li>
+         <li>The FastH3 CUDA performance profile was measured on four GB200 GPUs. Use its strict profile when exact operation order matters more than the measured performance configuration.</li>
+-        <li>The MLX source runtime supports T2VA, optional temporal <code>--fast</code>, optional spatial <code>--fast-spatial</code>, and opt-in VSA on <code>--include-vsa</code> checkpoints. FastH3 V2 MLX converts with <code>--include-vsa</code> and runs eight forwards. FL2VA, Ref2VA, and two-pass refinement are not wired.</li>
++        <li>The FastH3 V1 and V2 MLX scripts support T2VA, optional temporal <code>--fast</code>, optional spatial <code>--fast-spatial</code>, and opt-in VSA on <code>--include-vsa</code> checkpoints. FastH3 V2 MLX converts with <code>--include-vsa</code> and runs eight forwards. Ref2VA has its own script, <code>mlx_fasth3_omniref.py</code>. FL2VA and two-pass refinement are not wired.</li>
+         <li>GPU count and VAE decode backend are configurable in the builder above for FastH3 CUDA recipes. Only the value shown by default has a recorded run; other supported values are unmeasured here.</li>
+         <li>DGX Spark is a runtime on FastH3 V1, not a separate family card. This page configures one Spark. For two Sparks, run <code>examples/inference/basic/basic_fasth3_spark_pair.yaml</code>; there is no serving baseline. The CUDA GPU-count knob does not apply to Spark.</li>
+         <li>CompactH3 NVFP4 is one Blackwell GPU. RTX 5090 (32 GB) parks the encoder in pinned host RAM. RTX PRO 6000 Blackwell (96 GB) keeps encoder, DiT, and VAE resident. Keep <code>FASTVIDEO_ATTENTION_BACKEND=ATTN_QAT_INFER</code>, <code>FASTVIDEO_FA4=0</code>, <code>FASTVIDEO_VSA_PTX_BLACKWELL=0</code>, and <code>FLASHINFER_CUDA_ARCH_LIST=12.0a</code>. On PRO 6000 enable VAE compile and leave DiT <code>inference_torch_compile</code> off. CompactH3 is a dense prune; do not enable <code>VIDEO_SPARSE_ATTN_H3</code> until a VSA-trained student exists.</li>
+diff --git a/docs/cookbook/wan.md b/docs/cookbook/wan.md
+index f7d8bb3..a87dd50 100644
+--- a/docs/cookbook/wan.md
++++ b/docs/cookbook/wan.md
+@@ -6,8 +6,9 @@
+     <summary>Compare Wan modes and options</summary>
+     <h2 id="wan-modes-heading">Supported modes</h2>
+     <p>
+-      FastMetal MLX is T2V in the checked-in examples. Image-to-video and
+-      TI2V stay on the CUDA recipes. Temporal <code>--fast</code> composes
++      FastMetal MLX covers T2V at every size, and I2V with the 5B checkpoint:
++      see <a href="../../inference/fastmetal_i2v/">Animate an image on Apple silicon</a>.
++      Temporal <code>--fast</code> composes
+       with either spatial path. <code>--refine</code> and
+       <code>--fast-spatial</code> cannot run together.
+       <code>--refine</code> wins if both are set.
+@@ -32,17 +33,17 @@
+           <tr>
+             <td>I2V</td>
+             <td>Wan2.1 14B 480P</td>
+-            <td>Not in the released examples</td>
++            <td>5B, with <code>--image</code></td>
+           </tr>
+           <tr>
+             <td>TI2V</td>
+             <td>Wan2.2 TI2V 5B</td>
+-            <td>FastMetal 5B is T2V in <code>mlx_wan22_generate.py</code></td>
++            <td>FastMetal 5B, in <code>mlx_wan22_generate.py</code></td>
+           </tr>
+           <tr>
+             <td>Temporal <code>--fast</code></td>
+             <td>No cookbook recipe</td>
+-            <td>RIFE. Fewer frames, then interpolate to <code>--num-frames</code></td>
++            <td>RIFE. Fewer frames, then interpolate to <code>--num-frames</code>. Movement becomes slower and smaller</td>
+           </tr>
+           <tr>
+             <td>Spatial <code>--fast-spatial</code></td>
+@@ -85,6 +86,6 @@ cd FastVideo</code></pre>
+ <details  id="cookbook-evidence">
+   <summary>Evidence status</summary>
+   <div >
+-      <p>Every recipe on this page maps to a checked-in FastVideo source. The FastMetal MLX releases include the recorded M4 Max system memory, documented unified-memory floor, and measured peak MLX memory. CUDA entries remain <strong>Source-backed</strong> where the examples record a GPU count but no exact GPU model or VRAM. Unlisted hardware is unknown, not unsupported.</p>
++      <p>Every recipe on this page maps to a checked-in FastVideo source. The FastMetal MLX releases include the recorded M4 Max system memory, documented unified-memory floor, and measured peak MLX memory, all recorded with T2V. CUDA entries remain <strong>Source-backed</strong> where the examples record a GPU count but no exact GPU model or VRAM. Unlisted hardware is unknown, not unsupported.</p>
+   </div>
+ </details>
+diff --git a/docs/design/apple_silicon_fast_mode.md b/docs/design/apple_silicon_fast_mode.md
+index e4ac30a..f088bdd 100644
+--- a/docs/design/apple_silicon_fast_mode.md
++++ b/docs/design/apple_silicon_fast_mode.md
+@@ -39,12 +39,49 @@ VAE-aligned keyframe count that RIFE can interpolate to that target.
+ | Flag | Default | Meaning |
+ |---|---|---|
+ | `--fast` / `--no-fast` | off | enable fast mode |
+-| `--fast-factor` | 2 | generate 1/factor of the frames (2 = half) |
++| `--fast-factor` | 2 | generate 1/factor of the frames (2 = half, 4 = a quarter) |
+ | `--fast-sharpen` | 0.6 | light unsharp strength to counter RIFE softness (0 disables) |
+ 
+ Fast mode composes with everything else (`--mlx-quantization int8`,
+ `--mlx-compile`, TAEHV vs `--decode-backend wan-vae`). Keep `--fast-factor` at 2
+-for quality — larger temporal gaps are where RIFE starts inventing motion.
++for quality — larger temporal gaps are where RIFE starts inventing motion, and
++they reduce movement.
++
++The Wan2.2 5B script, `mlx_wan22_generate.py`, takes the same three flags, for
++text-to-video and for [image-to-video](../inference/fastmetal_i2v.md).
++
++### Fewer frames mean less movement
++
++The model always generates consecutive frames at its trained rate. Fast mode
++spreads fewer of them over the same duration, so the action plays slower.
++Measured with optical flow on three image-to-video clips (Wan2.2 5B Turbo
++weights, two steps, 544x960, 121 output frames), against generating every frame:
++
++| `--fast-factor` | Movement kept |
++|---|---|
++| 2 | about 60–75% |
++| 4 | about 15–40% |
++
++Still frames stay clean in both cases. Spacing the temporal rotary positions to
++recover the movement does not work: it put colored debris over the subject.
++
++### Lean path (Wan2.2 5B)
++
++`--lean` on `mlx_wan22_generate.py` replaces three parts of the pipeline:
++
++- **Transformer forward** (`wan22_fast.py`). Timestep modulation is kept per
++  latent frame instead of being expanded to every token, and the whole forward
++  is compiled.
++- **RIFE** (`rife_fast.py`). Warp and resize are single Metal kernels,
++  convolutions run in fp16, and each frame's features are reused for the next
++  pair. It can interpolate at any position between two frames, which
++  `--output-fps` uses to reach rates such as 48 or 60 fps.
++- **Start image**. Encoded latents are cached by content.
++
++With `--vtpost`, TAEHV decoding (`taehv_fast.py`), interpolation and export also
++run as one stream, without an intermediate MP4. The
++[image-to-video guide](../inference/fastmetal_i2v.md#export-options-that-need-an-encoder-program)
++describes that option and has timings with and without `--lean`.
+ 
+ ## Spatial fast mode (`--fast-spatial`)
+ 
+diff --git a/docs/design/training_architecture.md b/docs/design/training_architecture.md
+index df0b23f..695e462 100644
+--- a/docs/design/training_architecture.md
++++ b/docs/design/training_architecture.md
+@@ -248,14 +248,14 @@ uv pip install -e ".[dev]"
+ 
+ # Run DMD2 distillation on Wan 2.1
+ torchrun --nproc_per_node=8 -m fastvideo.train.entrypoint.train \
+-    --config examples/train/distill_wan2.1_t2v_1.3B_dmd2.yaml
++    --config examples/train/configs/distribution_matching/wan/dmd2_t2v.yaml
+ 
+-# Run SFT fine-tuning
++# Run SFT fine-tuning with VSA
+ torchrun --nproc_per_node=8 -m fastvideo.train.entrypoint.train \
+-    --config examples/train/finetune_wan2.1_t2v_1.3B_vsa_phase3.4_0.9sparsity.yaml
++    --config examples/train/configs/fine_tuning/wan/t2v_vsa.yaml
+ ```
+ 
+-Example configs are in `examples/train/`.
++Example configs are in `examples/train/configs/`.
+ 
+ ---
+ 
+diff --git a/docs/getting_started/installation/mlx.md b/docs/getting_started/installation/mlx.md
+index 3ec9628..8da2703 100644
+--- a/docs/getting_started/installation/mlx.md
++++ b/docs/getting_started/installation/mlx.md
+@@ -35,6 +35,7 @@ Python command. FastH3 also has a server path for the playground and the
+ OpenAI Python client.
+ 
+ - [Wan recipes](../../cookbook/wan.md) for FastMetal 1.3B, 5B, and 14B
++- [Animate an image](../../inference/fastmetal_i2v.md) with FastMetal 5B
+ - [MiniMax H3 recipes](../../cookbook/minimax-h3.md) for FastH3 V1 and FastH3 V2
+ - [H3 server guide](../../cookbook/openai-api.md) for the playground, cURL, and SDKs
+ - [FastH3 OmniRef](../../inference/fasth3_omniref_mlx.md) for reference-conditioned (Ref2VA) clips from ordered image/video/audio references
+diff --git a/docs/inference/gen3c.md b/docs/inference/gen3c.md
+index dd787b1..3a00c5c 100644
+--- a/docs/inference/gen3c.md
++++ b/docs/inference/gen3c.md
+@@ -89,7 +89,7 @@ GEN3C defaults in FastVideo:
+ 
+ These values are defined in:
+ 
+-- `fastvideo/pipelines/basic/gen3c/profiles.py`
++- `fastvideo/pipelines/basic/gen3c/presets.py`
+ - `fastvideo/configs/pipelines/gen3c.py`
+ 
+ and align with the official GEN3C inference defaults in:
+diff --git a/docs/inference/support_matrix.md b/docs/inference/support_matrix.md
+index d5e51a2..bf14730 100644
+--- a/docs/inference/support_matrix.md
++++ b/docs/inference/support_matrix.md
+@@ -216,7 +216,7 @@ optimizations: absence means **untested**, not incompatible.
+ | Release path | Model | Mode | Validated hardware | Status |
+ | --- | --- | --- | --- | --- |
+ | MLX FastMetal T2V 1.3B | [`FastVideo/FastMetal-1.3B-QAD`](https://huggingface.co/FastVideo/FastMetal-1.3B-QAD) | 480x832, 81 frames, 3-step DMD, INT8 DiT + TAEHV decode | Apple M4 Max, 16 GB+ unified memory | Released |
+-| MLX FastMetal T2V 5B | [`FastVideo/FastMetal-5B-QAD`](https://huggingface.co/FastVideo/FastMetal-5B-QAD) | 480p / 720p, 81 frames, 3-step DMD, INT8 DiT + TAEHV decode; optional `--fast`, `--fast-spatial`, `--refine`. The checked-in example is T2V. CUDA Wan2.2 TI2V 5B is the image-capable path. | Apple M4 Max, 16 GB+ unified memory | Released |
++| MLX FastMetal T2V / I2V 5B | [`FastVideo/FastMetal-5B-QAD`](https://huggingface.co/FastVideo/FastMetal-5B-QAD) | 480p / 720p, 81 frames, 3-step DMD, INT8 DiT + TAEHV decode; optional `--fast`, `--fast-spatial`, `--refine`. Add `--image` for I2V; see [the guide and its limits](fastmetal_i2v.md). | T2V: Apple M4 Max, 16 GB+ unified memory. I2V: Apple M5 Pro, 64 GB | Released |
+ | MLX FastMetal T2V 14B | [`FastVideo/FastMetal-14B-QAD`](https://huggingface.co/FastVideo/FastMetal-14B-QAD) | 480p / 720p, 81 frames, 3-step DMD, INT8 DiT + TAEHV decode | Apple M4 Max, 36 GB+ unified memory | Released |
+ | MLX FastH3 V1 T2VA | [`FastVideo/FastVideo-Minimax-FastH3-Preview-v0.2`](https://huggingface.co/FastVideo/FastVideo-Minimax-FastH3-Preview-v0.2) + locally converted DiT | 480p / 720p, 124 frames, 4-step DMD2, INT8/INT6/INT4 **weight-only** DiT, native video + audio VAE; optional temporal RIFE fast mode; optional spatial fast mode; optional VSA (tile 64/256, exempt/compete) on `--include-vsa` checkpoints | Apple M4 Max, 36 GB unified memory | Source runtime; T2VA only |
+ | MLX FastH3 V2 T2VA | [`FastVideo/FastVideo-FastH3-8-Step-V2`](https://huggingface.co/FastVideo/FastVideo-FastH3-8-Step-V2) + locally converted DiT | 480p / 720p, 124 frames, 8-step DMD2, INT8 **weight-only** DiT with `--include-vsa`, trained VSA 0.8 / tile 64, native video + audio VAE; AdaLN cache from `fastvideo_inference.json` | Apple M4 Max, 36 GB unified memory | Source runtime; T2VA only |
+@@ -269,7 +269,8 @@ decoder. An RTX 4090 runs the closest sm_89 equivalent (FP8 linears, bf16 VSA).
+ Per-device profiles, recipes and the environment are in
+ [FastH3 OmniRef inference](fasth3_omniref.md).
+ 
+-There is no MLX Ref2VA path yet: the Apple Silicon rows above are T2V/FL2VA.
++On Apple Silicon, OmniRef runs on the native MLX runtime with INT8, INT6 or INT4
++weights. See [FastH3 Omni on Apple silicon](fasth3_omniref_mlx.md).
+ 
+ ## Hardware and OS
+ 
+@@ -282,7 +283,7 @@ Per the installation guides:
+   Two Sparks over QSFP use Ray sequence parallel; see
+   [Pair two NVIDIA DGX Sparks](../getting_started/installation/spark_pair.md).
+ - **Apple silicon** — macOS 14 or newer; MLX runtime for FastMetal-QAD, FastH3
+-  V1, and FastH3 V2. See the
++  V1, FastH3 V2, and FastH3 OmniRef. See the
+   [MLX install guide](../getting_started/installation/mlx.md). The older
+   [`basic_mps.py`](https://github.com/hao-ai-lab/FastVideo/blob/main/examples/inference/basic/basic_mps.py)
+   demo is PyTorch MPS only.
+diff --git a/docs/training/train_infra.md b/docs/training/train_infra.md
+index 58dc8ca..26b5686 100644
+--- a/docs/training/train_infra.md
++++ b/docs/training/train_infra.md
+@@ -43,9 +43,8 @@ torchrun --nproc_per_node=8 \
+ | Flag | Description |
+ |------|-------------|
+ | `--config` | Path to YAML config file (required) |
+-| `--resume-from-checkpoint` | Path to a DCP checkpoint directory to resume from |
+-| `--override-output-dir` | Override `training.checkpoint.output_dir` |
+-| `--dry-run` | Validate config and exit without training |
++| `--dry-run` | Parse the config and build the runtime, then exit without training |
++| `--dotted.key value` | Override any config value, such as `--training.checkpoint.output_dir outputs/my_run` |
+ 
+ ---
+ 
+@@ -628,17 +627,18 @@ training:
+ 
+ ### Resuming training
+ 
+-Use `--resume-from-checkpoint` to resume from a specific checkpoint:
++Override `training.checkpoint.resume_from_checkpoint` to resume from a specific checkpoint:
+ 
+ ```bash
+ # Via the helper script
+-bash examples/train/run.sh my_config.yaml --resume outputs/my_run/checkpoint-2000
++bash examples/train/run.sh my_config.yaml \
++    --training.checkpoint.resume_from_checkpoint outputs/my_run/checkpoint-2000
+ 
+ # Via torchrun directly
+ torchrun --nproc_per_node=8 \
+     fastvideo/train/entrypoint/train.py \
+     --config my_config.yaml \
+-    --resume-from-checkpoint outputs/my_run/checkpoint-2000
++    --training.checkpoint.resume_from_checkpoint outputs/my_run/checkpoint-2000
+ ```
+ 
+ Or set it in the YAML:
+diff --git a/examples/inference/basic/README.md b/examples/inference/basic/README.md
+index 7857eb6..5a909b7 100644
+--- a/examples/inference/basic/README.md
++++ b/examples/inference/basic/README.md
+@@ -35,7 +35,8 @@ python examples/inference/basic/mlx_wan_prompt_to_video.py \
+ 5B uses
+ [`mlx_wan22_generate.py`](https://github.com/hao-ai-lab/FastVideo/blob/main/examples/inference/basic/mlx_wan22_generate.py)
+ with
+-`FastVideo/FastMetal-5B-QAD`.
++`FastVideo/FastMetal-5B-QAD`. Add `--image` to animate a start image; see
++[Animate an image on Apple silicon](https://github.com/hao-ai-lab/FastVideo/blob/main/docs/inference/fastmetal_i2v.md).
+ 
+ `examples/inference/basic/basic_mps.py` is the older PyTorch MPS demo.
+ 
+diff --git a/examples/inference/basic/mlx_wan22_generate.py b/examples/inference/basic/mlx_wan22_generate.py
+index d5f9c4a..aa2ad2f 100644
+--- a/examples/inference/basic/mlx_wan22_generate.py
++++ b/examples/inference/basic/mlx_wan22_generate.py
+@@ -1,6 +1,8 @@
+ # SPDX-License-Identifier: Apache-2.0
+ """End-to-end FastMetal-5B-QAD generation on Apple Silicon (MLX DiT + MLX TAEHV).
+ 
++Text-to-video by default; pass ``--image`` to animate a start image instead.
++
+ This is the Wan2.2 TI2V entrypoint. Use FastVideo/FastMetal-5B-QAD:
+ 
+     hf download FastVideo/FastMetal-5B-QAD --local-dir ./FastMetal-5B-QAD
+@@ -56,6 +58,7 @@ def _resolve_model_paths(
+     vae_root: Path | None,
+     mlx_checkpoint: Path | None,
+     decode_backend: str,
++    needs_vae: bool = False,
+ ) -> tuple[Path, Path | None, Path | None, Path | None]:
+     """Download only the missing assets required by the selected Wan2.2 path."""
+     from huggingface_hub import snapshot_download
+@@ -74,7 +77,7 @@ def _resolve_model_paths(
+         model_root = Path(snapshot_download(FASTWAN22_MODEL_ID, allow_patterns=patterns))
+         dit_checkpoint = dit_checkpoint or model_root / "transformer/diffusion_pytorch_model.safetensors"
+         dit_config = dit_config or model_root / "transformer/config.json"
+-    if decode_backend == "wan-vae" and vae_root is None:
++    if (decode_backend == "wan-vae" or needs_vae) and vae_root is None:
+         model_root = Path(snapshot_download(FASTWAN22_MODEL_ID, allow_patterns=["vae/*"]))
+         vae_root = model_root / "vae"
+     return text_encoder_root, dit_checkpoint, dit_config, vae_root
+@@ -114,6 +117,175 @@ def _default_prompt_cache_path(fingerprint: dict[str, object]) -> Path:
+     return Path.home() / ".cache" / "fastvideo" / "prompt_embeds" / f"wan22_{digest}.npy"
+ 
+ 
++def report_progress(done: int, total: int) -> None:
++    """Called before each denoising step and once after the last. ``worker.py`` replaces it."""
++    print(f"[progress] {done}/{total}", flush=True)
++
++
++def _with_progress(forward, total: int):
++    calls = 0
++
++    def step(*inputs):
++        nonlocal calls
++        report_progress(calls, total)
++        calls += 1
++        return forward(*inputs)
++
++    return step
++
++
++def _decode_and_export_lean(latents_np, args, target_frames: int) -> dict:
++    """Decode, interpolate, upscale and encode as one stream, so the stages overlap."""
++    import numpy as np
++
++    start = time.perf_counter()
++    decode_s = 0.0
++    if args.decode_backend == "wan-vae":
++        from fastvideo.mlx_runtime.wan_vae import decode_latents_wan_vae_torch
++
++        video = decode_latents_wan_vae_torch(latents_np, vae_dir=args.vae_root)[0]
++        source = iter((np.clip(video, 0.0, 1.0) * 255.0).round().astype(np.uint8))
++        decode_s = time.perf_counter() - start
++    else:
++        from fastvideo.mlx_runtime.taehv_fast import stream_decode
++
++        source = stream_decode(latents_np)
++
++    def timed(frames):
++        nonlocal decode_s
++        while True:
++            t = time.perf_counter()
++            frame = next(frames, None)
++            decode_s += time.perf_counter() - t
++            if frame is None:
++                return
++            yield frame
++
++    _export_lean(timed(source), latents_np.shape[3] * 16, latents_np.shape[4] * 16, args, target_frames)
++    return {"decode_s": decode_s, "post_s": time.perf_counter() - start - decode_s, "backend": args.decode_backend}
++
++
++def _export_lean(frames, height: int, width: int, args, target_frames: int) -> None:
++    """Interpolate, upscale and encode a stream of uint8 RGB frames.
++
++    The video appears under its final name only once complete, so a failed or cancelled run leaves nothing behind.
++    """
++    import contextlib
++    import subprocess
++    import tempfile
++    from fractions import Fraction
++    from itertools import islice
++
++    import cv2
++
++    sharpen = 0.0
++    target_frames = (target_frames - 1) * args.output_fps // args.fps + 1
++    step = Fraction(args.fps, (args.fast_factor if args.fast else 1) * args.output_fps)
++    if step != 1:
++        from fastvideo.mlx_runtime.rife_fast import interpolate
++
++        frames = interpolate(frames, step)
++    if args.fast:
++        from fastvideo.mlx_runtime.frame_upsample import unsharp
++
++        sharpen = args.fast_sharpen if args.upscale == 1.0 else 0.0  # super resolution already sharpens
++    out_width, out_height = round(width * args.upscale), round(height * args.upscale)
++    if args.output_size:
++        out_width, out_height = map(int, args.output_size.split("x"))
++        if abs(out_width * height / (out_height * width) - 1) > 0.005:
++            raise ValueError(f"--output-size {args.output_size} would stretch the {width}x{height} video")
++    args.output_path.parent.mkdir(parents=True, exist_ok=True)
++    partial = args.output_path.with_name(f".{args.output_path.stem}.partial.mp4")
++    mbps = 16 * (args.output_fps / 24)**0.5  # extra frames are mostly predictable, so they need less each
++    command = [
++        args.vtpost, width, height, args.output_fps, f"{args.upscale:g}", out_width, out_height, partial, f"{mbps:.1f}"
++    ]
++    with tempfile.TemporaryFile() as log:  # a pipe could fill up and block both sides
++        post = subprocess.Popen([str(c) for c in command], stdin=subprocess.PIPE, stderr=log)
++        try:
++            with contextlib.suppress(BrokenPipeError):  # vtpost stopped early; its message is reported below
++                for frame in islice(frames, target_frames):
++                    frame = unsharp(frame, sharpen) if sharpen > 0 else frame
++                    post.stdin.write(memoryview(cv2.cvtColor(frame, cv2.COLOR_RGB2BGRA)).cast("B"))
++                post.stdin.close()
++            code = post.wait()
++            log.seek(0)
++            message = "".join(log.read().decode(errors="replace").strip().splitlines()[-1:])
++            if code != 0:
++                raise RuntimeError(f"vtpost failed: {message or f'exit code {code}'}")
++            partial.replace(args.output_path)
++        finally:
++            if post.poll() is None:
++                post.kill()
++                post.wait()
++            with contextlib.suppress(OSError):
++                post.stdin.close()
++            partial.unlink(missing_ok=True)
++    print(f"[post] {message}", flush=True)
++
++
++def _generate_long(args, *, config, forward, texts, first_frame, noise, generator, steps, times, started) -> None:
++    import mlx.core as mx
++    import numpy as np
++    import torch
++
++    from examples.inference.basic.mlx_wan_prompt_to_video import make_rotary_embeddings
++    from fastvideo.mlx_runtime.taehv_fast import stream_decode
++    from fastvideo.mlx_runtime.wan22_i2v import encode_first_frame_latents, load_image_cover_crop, parse_boxes
++    from fastvideo.mlx_runtime.wan22_long import ANCHOR_GAP, extend, pass_count
++    from fastvideo.mlx_runtime.wan22_sample import build_wan22_dmd_schedule
++
++    _, _, lat_t, lat_h, lat_w = noise.shape
++    schedule, timesteps = build_wan22_dmd_schedule(steps, flow_shift=args.flow_shift,
++                                                   warp_denoising_step=not args.no_warp)
++    home = None
++    if not args.free:
++        # As a non-first latent frame the image stands for four frames, so encode it as a still clip.
++        image = load_image_cover_crop(args.image, height=lat_h * 16, width=lat_w * 16,
++                                      focus=parse_boxes(args.image_focus))
++        still = encode_first_frame_latents([np.repeat(image[None], 9, axis=0)], vae_dir=args.vae_root,
++                                           cache_dir=Path.home() / ".cache" / "fastvideo" / "image_latents")[0]
++        home = mx.array(still[:, :, -1:])
++        times["image_encode_s"] = time.perf_counter() - started - times["prompt_encode_s"] - times["dit_load_s"]
++
++    pending = [noise]
++
++    def next_noise():
++        if pending:
++            return pending.pop()
++        return mx.array(torch.randn(noise.shape, generator=generator, dtype=torch.float32).numpy()).astype(mx.float16)
++
++    def encode(frame):
++        return mx.array(encode_first_frame_latents([frame.astype(np.float32) / 127.5 - 1], vae_dir=args.vae_root)[0])
++
++    target_frames = args.seconds * args.fps + 1  # at --fps; --output-fps only adds frames in between
++    keyframes = aligned_keyframe_count(target_frames, args.fast_factor) if args.fast else target_frames
++    total = len(steps) * pass_count(keyframes, lat_t)
++    stats: dict[str, float] = {}
++    mx.reset_peak_memory()
++    frames = extend(forward=_with_progress(forward, total), texts=texts, noise=next_noise, schedule=schedule, timesteps=timesteps,
++                    rope=make_rotary_embeddings(config, latent_frames=lat_t + ANCHOR_GAP, latent_height=lat_h,
++                                                latent_width=lat_w),
++                    start=first_frame, home=home, encode=encode, decode=stream_decode, keyframes=keyframes,
++                    rng=np.random.default_rng(args.renoise_seed), stats=stats)
++    _export_lean(frames, lat_h * 16, lat_w * 16, args, target_frames)
++    report_progress(total, total)
++    summary = {
++        "output_path": str(args.output_path.resolve()), "prompt": args.prompt, "image": str(args.image.resolve()),
++        "image_focus": args.image_focus, "width": args.width, "height": args.height, "fps": args.fps,
++        "output_fps": args.output_fps, "fast_factor": args.fast_factor if args.fast else None,
++        "seconds": args.seconds, "free": args.free, "target_frames": target_frames, "generated_frames": keyframes,
++        "seed": args.seed, "renoise_seed": args.renoise_seed, "dmd_denoising_steps": steps, "fast": args.fast,
++        "upscale": args.upscale, **{k: round(v, 3) for k, v in (times | stats).items()},
++        "wall_total_s": round(time.perf_counter() - started, 3),
++        "peak_gib": round(mx.get_peak_memory() / 1024**3, 3),
++    }
++    if args.metrics_json is not None:
++        args.metrics_json.parent.mkdir(parents=True, exist_ok=True)
++        args.metrics_json.write_text(json.dumps(summary, indent=2) + "\n")
++    print(json.dumps(summary, indent=2), flush=True)
++
++
+ def main() -> None:
+     parser = argparse.ArgumentParser(
+         description="MLX Wan2.2-5B T2V (encode → DiT DMD → TAEHV/VAE decode)"
+@@ -122,6 +294,17 @@ def main() -> None:
+         "--prompt",
+         default="A red fox trotting through a snowy pine forest at golden hour, cinematic",
+     )
++    parser.add_argument(
++        "--image",
++        type=Path,
++        default=None,
++        help="Start image for image-to-video. Scaled to cover --width x --height, then center-cropped.",
++    )
++    parser.add_argument(
++        "--image-focus",
++        default="",
++        help="Boxes the crop should keep, most important first: x0,y0,x1,y1;... as fractions of the image.",
++    )
+     parser.add_argument(
+         "--output-path",
+         type=Path,
+@@ -190,6 +373,13 @@ def main() -> None:
+     parser.add_argument("--seed", type=int, default=1234)
+     parser.add_argument("--renoise-seed", type=int, default=0)
+     parser.add_argument("--fps", type=int, default=24)
++    parser.add_argument(
++        "--output-fps",
++        type=int,
++        default=None,
++        help="Frame rate of the file, reached by interpolation: same duration and speed, smoother. "
++        "Needs --vtpost. Default: --fps.",
++    )
+     parser.add_argument("--flow-shift", type=float, default=5.0)
+     parser.add_argument("--dmd-denoising-steps", default="1000,757,522")
+     parser.add_argument(
+@@ -242,7 +432,60 @@ def main() -> None:
+         action="store_true",
+         help="Compile the DiT forward with mx.compile; fallback to eager on failure.",
+     )
++    parser.add_argument(
++        "--lean",
++        action="store_true",
++        help="Lower-overhead DiT forward, fused RIFE and image-latent cache; same math as the default path.",
++    )
++    parser.add_argument(
++        "--vtpost",
++        type=Path,
++        default=None,
++        help="Path to the vtpost binary (Apple VideoToolbox). With --lean, frames go to it uncompressed "
++        "instead of through an intermediate mp4.",
++    )
++    parser.add_argument(
++        "--upscale",
++        type=float,
++        choices=(1.0, 1.5, 2.0),
++        default=1.0,
++        help="Apple ML super-resolution factor applied by --vtpost.",
++    )
++    parser.add_argument("--output-size", default=None, help="WIDTHxHEIGHT of the final video with --vtpost; "
++                        "must keep the proportions. Default: --width x --height times --upscale.")
++    parser.add_argument(
++        "--seconds",
++        type=int,
++        default=0,
++        help="Chain passes of --num-frames into a clip this long. Needs --image, --lean and --vtpost. "
++        "Separate prompts with | to change the action along the clip.",
++    )
++    parser.add_argument(
++        "--free",
++        action="store_true",
++        help="With --seconds, do not return to the start image every second pass: freer movement, more drift.",
++    )
+     args = parser.parse_args()
++    if args.seconds and (args.image is None or args.vtpost is None or args.decode_backend != "taehv"
++                         or args.enhance_prompt or args.save_latents or args.prompt_embeds_cache):
++        parser.error("--seconds needs --image, --lean and --vtpost, and does not support --decode-backend wan-vae, "
++                     "--enhance-prompt, --save-latents or --prompt-embeds-cache")
++    if args.seconds < 0:
++        parser.error("--seconds must be positive")
++    if args.seconds and not any(part.strip() for part in args.prompt.split("|")):
++        parser.error("--prompt is empty")
++    if args.vtpost is not None and not (args.lean and args.vtpost.is_file()):
++        parser.error("--vtpost needs --lean and an existing binary")
++    if (args.upscale != 1.0 or args.output_size) and args.vtpost is None:
++        parser.error("--upscale and --output-size need --vtpost")
++    if args.lean and (args.fast_spatial or args.refine):
++        parser.error("--lean does not support --fast-spatial or --refine")
++    if args.output_fps is None:
++        args.output_fps = args.fps
++    if args.output_fps < args.fps or (args.output_fps > args.fps and args.vtpost is None):
++        parser.error("--output-fps needs --vtpost and cannot be below --fps")
++    if args.image is not None and not args.image.is_file():
++        parser.error(f"--image not found: {args.image}")
+ 
+     if args.fast_factor < 2:
+         parser.error("--fast-factor must be at least 2")
+@@ -271,6 +514,7 @@ def main() -> None:
+         vae_root=args.vae_root,
+         mlx_checkpoint=args.mlx_checkpoint,
+         decode_backend=args.decode_backend,
++        needs_vae=args.image is not None,
+     )
+     target_frames = args.num_frames
+     if args.fast:
+@@ -350,41 +594,72 @@ def main() -> None:
+         print(f"[enhance] prompt: {prompt_for_encode}", flush=True)
+ 
+     t0 = time.perf_counter()
+-    prompt_cache_fingerprint = _prompt_cache_fingerprint(
+-        prompt=args.prompt,
+-        prompt_used=prompt_for_encode,
+-        enhance_prompt=args.enhance_prompt,
+-        enhance_prompt_backend=args.enhance_prompt_backend,
+-        text_encoder_root=args.text_encoder_root,
+-        max_sequence_length=512,
+-        dtype="fp16",
+-    )
+-    prompt_cache_path = args.prompt_embeds_cache
+-    if prompt_cache_path is None and args.prompt_cache:
+-        prompt_cache_path = _default_prompt_cache_path(prompt_cache_fingerprint)
+-    cached_embeds = load_prompt_cache(
+-        prompt_cache_path,
+-        prompt_cache_fingerprint,
+-    )
+-    if cached_embeds is not None:
+-        embeds = torch.from_numpy(cached_embeds).contiguous()
+-    else:
+-        embeds = encode_prompt(
+-            model_root=args.text_encoder_root,
+-            prompt=prompt_for_encode,
++
++    def embed(prompt: str, prompt_used: str):
++        prompt_cache_fingerprint = _prompt_cache_fingerprint(
++            prompt=prompt,
++            prompt_used=prompt_used,
++            enhance_prompt=args.enhance_prompt,
++            enhance_prompt_backend=args.enhance_prompt_backend,
++            text_encoder_root=args.text_encoder_root,
+             max_sequence_length=512,
+-            device_arg=args.text_encoder_device,
+-            dtype_arg="fp16",
++            dtype="fp16",
+         )
+-        save_prompt_cache(
++        prompt_cache_path = args.prompt_embeds_cache
++        if prompt_cache_path is None and args.prompt_cache:
++            prompt_cache_path = _default_prompt_cache_path(prompt_cache_fingerprint)
++        cached_embeds = load_prompt_cache(
+             prompt_cache_path,
+-            embeds.cpu().numpy(),
+             prompt_cache_fingerprint,
+         )
+-    ehs = mx.array(embeds.numpy()).astype(mx.float16)
++        if cached_embeds is not None:
++            embeds = torch.from_numpy(cached_embeds).contiguous()
++        else:
++            embeds = encode_prompt(
++                model_root=args.text_encoder_root,
++                prompt=prompt_used,
++                max_sequence_length=512,
++                device_arg=args.text_encoder_device,
++                dtype_arg="fp16",
++            )
++            save_prompt_cache(
++                prompt_cache_path,
++                embeds.cpu().numpy(),
++                prompt_cache_fingerprint,
++            )
++        return mx.array(embeds.numpy()).astype(mx.float16)
++
++    if args.seconds:
++        texts = [embed(part, part) for part in filter(None, map(str.strip, args.prompt.split("|")))]
++        ehs = texts[0]
++    else:
++        ehs = embed(args.prompt, prompt_for_encode)
+     prompt_encode_s = time.perf_counter() - t0
+     print(f"[5B] prompt encoded {tuple(ehs.shape)} in {prompt_encode_s:.1f}s", flush=True)
+ 
++    # Encode the image before the DiT loads so the two never share memory.
++    image_encode_s = 0.0
++    first_frame = first_frame_stage2 = None
++    if args.image is not None:
++        from fastvideo.mlx_runtime.wan22_i2v import encode_first_frame_latents, load_image_cover_crop, parse_boxes
++
++        image_start = time.perf_counter()
++        grids = [(lat_h, lat_w)]
++        if spatial_mode == "refine":
++            grids.append((active_plan.stage2_latent_height, active_plan.stage2_latent_width))
++        encoded = encode_first_frame_latents(
++            [
++                load_image_cover_crop(args.image, height=h * 16, width=w * 16, focus=parse_boxes(args.image_focus))
++                for h, w in grids
++            ],
++            vae_dir=args.vae_root,
++            cache_dir=Path.home() / ".cache" / "fastvideo" / "image_latents" if args.lean else None,
++        )
++        first_frame = mx.array(encoded[0])
++        first_frame_stage2 = mx.array(encoded[-1])
++        image_encode_s = time.perf_counter() - image_start
++        print(f"[5B] image encoded {tuple(first_frame.shape)} in {image_encode_s:.1f}s", flush=True)
++
+     t1 = time.perf_counter()
+     if args.mlx_checkpoint is not None:
+         dit = mlx_wan22_dit_from_mlx_checkpoint(
+@@ -407,6 +682,19 @@ def main() -> None:
+         torch.randn(1, in_ch, lat_t, lat_h, lat_w, generator=gen, dtype=torch.float32).numpy()).astype(mx.float16)
+ 
+     steps = [int(s) for s in args.dmd_denoising_steps.split(",") if s.strip()]
++    frame_forward = None
++    if args.lean:
++        from functools import partial
++
++        from fastvideo.mlx_runtime.wan22_fast import fast_forward
++
++        frame_forward = mx.compile(partial(fast_forward, dit))
++    if args.seconds:
++        _generate_long(args, config=config, forward=frame_forward, texts=texts, first_frame=first_frame, noise=noise,
++                       generator=gen, steps=steps, times={"prompt_encode_s": prompt_encode_s,
++                                                          "image_encode_s": image_encode_s, "dit_load_s": dit_load_s},
++                       started=total_start)
++        return
+     t2 = time.perf_counter()
+     mx.reset_peak_memory()
+     latents = sample_wan22_dmd(
+@@ -418,7 +706,11 @@ def main() -> None:
+         flow_shift=args.flow_shift,
+         warp_denoising_step=not args.no_warp,
+         seed=args.renoise_seed,
++        first_frame_latents=first_frame,
++        frame_forward=_with_progress(frame_forward, len(steps)) if frame_forward else None,
+     )
++    if frame_forward:
++        report_progress(len(steps), len(steps))
+     if spatial_mode == "refine":
+         schedule, warped_steps = build_wan22_dmd_schedule(
+             steps, flow_shift=args.flow_shift, warp_denoising_step=not args.no_warp,
+@@ -446,6 +738,7 @@ def main() -> None:
+             dit, ehs, latents, freqs_stage2, dmd_denoising_steps=stage2_steps,
+             flow_shift=args.flow_shift, warp_denoising_step=not args.no_warp,
+             seed=args.renoise_seed + 2,
++            first_frame_latents=first_frame_stage2,
+         )
+     # spatial_mode == "fast_spatial" leaves the latents on the stage-1 grid;
+     # the resample happens after decode, in _postprocess_video.
+@@ -461,24 +754,27 @@ def main() -> None:
+ 
+     if spatial_mode == "refine":
+         del freqs_stage2
+-    del dit, latents, ehs, noise, freqs
++    del dit, latents, ehs, noise, freqs, first_frame, first_frame_stage2, frame_forward
+     cleanup_mlx()
+ 
+-    metrics = decode_latents_to_video(
+-        latents_np,
+-        args.output_path,
+-        fps=args.fps,
+-        backend=args.decode_backend,
+-        vae_dir=args.vae_root if args.decode_backend == "wan-vae" else None,
+-        z_dim=in_ch,
+-    )
++    if args.vtpost is not None:
++        metrics = _decode_and_export_lean(latents_np, args, target_frames)
++    else:
++        metrics = decode_latents_to_video(
++            latents_np,
++            args.output_path,
++            fps=args.fps,
++            backend=args.decode_backend,
++            vae_dir=args.vae_root if args.decode_backend == "wan-vae" else None,
++            z_dim=in_ch,
++        )
+     # One h264 round-trip for both post-decode passes (see _postprocess_video).
+-    rife_s = 0.0
++    rife_s = metrics.get("post_s", 0.0)
+     rife_request = ({
+         "factor": args.fast_factor,
+         "target_frames": target_frames,
+         "sharpen": args.fast_sharpen,
+-    } if args.fast else None)
++    } if args.fast and args.vtpost is None else None)
+     spatial_request = fast_spatial_plan if spatial_mode == "fast_spatial" else None
+     if rife_request is not None or spatial_request is not None:
+         rife_start = time.perf_counter()
+@@ -491,6 +787,8 @@ def main() -> None:
+     summary = {
+         "output_path": str(args.output_path.resolve()),
+         "prompt": args.prompt,
++        "image": str(args.image.resolve()) if args.image else None,
++        "image_focus": args.image_focus,
+         "prompt_used": prompt_for_encode,
+         "enhance_prompt": args.enhance_prompt,
+         "enhance_backend": enhance_backend,
+@@ -498,6 +796,7 @@ def main() -> None:
+         "height": args.height,
+         "width": args.width,
+         "fps": args.fps,
++        "output_fps": args.output_fps,
+         "target_frames": target_frames,
+         "generated_frames": args.num_frames,
+         "seed": args.seed,
+@@ -511,7 +810,11 @@ def main() -> None:
+         "fast_spatial_scale": args.fast_spatial_scale if args.fast_spatial else None,
+         "refine_scale": args.refine_scale if args.refine else None,
+         "decode_backend": args.decode_backend,
++        "lean": args.lean,
++        "upscale": args.upscale,
++        "output_size": args.output_size,
+         "prompt_encode_s": round(prompt_encode_s, 3),
++        "image_encode_s": round(image_encode_s, 3),
+         "dit_load_s": round(dit_load_s, 3),
+         "denoise_s": round(denoise_s, 3),
+         "decode_s": round(metrics["decode_s"], 3),
+diff --git a/fastvideo/mlx_runtime/wan22_sample.py b/fastvideo/mlx_runtime/wan22_sample.py
+index 543a122..a128cc1 100644
+--- a/fastvideo/mlx_runtime/wan22_sample.py
++++ b/fastvideo/mlx_runtime/wan22_sample.py
+@@ -9,7 +9,7 @@ than treating raw step indices as continuous timesteps (a bug in early demos).
+ from __future__ import annotations
+ 
+ from typing import TYPE_CHECKING
+-from collections.abc import Sequence
++from collections.abc import Callable, Sequence
+ 
+ import numpy as np
+ 
+@@ -64,6 +64,8 @@ def sample_wan22_dmd(
+     flow_shift: float = 5.0,
+     warp_denoising_step: bool = True,
+     seed: int = 0,
++    first_frame_latents: mx.array | None = None,
++    frame_forward: Callable[..., mx.array] | None = None,
+ ) -> mx.array:
+     """
+     Generate clean video latents from noisy latents using iterative DMD denoising.
+@@ -75,6 +77,10 @@ def sample_wan22_dmd(
+         flow_shift (float): Flow-matching schedule shift.
+         warp_denoising_step (bool): Whether to warp the denoising timesteps.
+         seed (int): Seed for reproducible intermediate re-noising.
++        first_frame_latents (mx.array | None): Normalized ``[B, C, 1, H, W]`` image latents. When given, the first
++            latent frame is held at this value and its tokens are conditioned at timestep 0.
++        frame_forward (Callable | None): Replacement for ``model(...)`` taking one timestep per latent frame,
++            ``(latents, encoder_hidden_states, [B, T] timesteps, cos, sin)``; see ``wan22_fast.fast_forward``.
+ 
+     Returns:
+         mx.array: Denoised video latents.
+@@ -91,9 +97,32 @@ def sample_wan22_dmd(
+     pt, ph, pw = model.patch_size
+     tokens = (frames // pt) * (height // ph) * (width // pw)
+     last = len(timesteps) - 1
++    token_mask = None
++    if first_frame_latents is not None:
++        expected = (batch, _c, 1, height, width)
++        if tuple(first_frame_latents.shape) != expected:
++            raise ValueError(f"first_frame_latents must have shape {expected}, got {tuple(first_frame_latents.shape)}")
++        if pt != 1:
++            raise ValueError(f"first-frame conditioning requires temporal patch size 1, got {pt}")
++        first_frame_tokens = (height // ph) * (width // pw)
++        token_mask = (mx.arange(tokens) >= first_frame_tokens).astype(mx.float32)[None]
++
++    def pin_first_frame(x: mx.array) -> mx.array:
++        if first_frame_latents is None:
++            return x
++        return mx.concatenate([first_frame_latents.astype(x.dtype), x[:, :, 1:]], axis=2)
++
++    latents = pin_first_frame(latents)
+     for i, t in enumerate(timesteps):
+-        ts = mx.full((batch, tokens), float(t), dtype=mx.float32)
+-        pred = model(latents.astype(mx.float16), encoder_hidden_states, ts, freqs_cis)
++        if frame_forward is not None:
++            clean = first_frame_latents is not None
++            ts = mx.array([[0.0 if clean and f == 0 else float(t) for f in range(frames // pt)]] * batch)
++            pred = frame_forward(latents.astype(mx.float16), encoder_hidden_states, ts, *freqs_cis)
++        else:
++            ts = mx.full((batch, tokens), float(t), dtype=mx.float32)
++            if token_mask is not None:
++                ts = ts * token_mask
++            pred = model(latents.astype(mx.float16), encoder_hidden_states, ts, freqs_cis)
+         ni = latents.astype(mx.float32)
+         pn = pred.astype(mx.float32)
+         if i < last:
+@@ -109,5 +138,6 @@ def sample_wan22_dmd(
+             ).astype(latents.dtype)
+         else:
+             latents = pred_noise_to_pred_video(pn, ni, schedule.sigma_for(float(t))).astype(latents.dtype)
++        latents = pin_first_frame(latents)
+         mx.eval(latents)
+     return latents
+diff --git a/docs/inference/fastmetal_i2v.md b/docs/inference/fastmetal_i2v.md
+new file mode 100644
+index 0000000..eb63324
+--- /dev/null
++++ b/docs/inference/fastmetal_i2v.md
+@@ -0,0 +1,135 @@
++# Animate an image on Apple silicon
++
++Turn a still image into a video with Wan2.2 5B on the MLX runtime. The image
++becomes the first frame and the prompt describes what happens next. The script
++is the same one that generates text-to-video, with `--image` added.
++
++## Before you start
++
++- A FastVideo clone installed with the
++  [MLX install guide](../getting_started/installation/mlx.md)
++- About 20 GB of disk space for the checkpoint
++- A JPEG, PNG or other image that Pillow can read
++
++The measurements on this page come from one Apple M5 Pro with 20 GPU cores and
++64 GB of unified memory. Image-to-video has not been tested on smaller Macs.
++
++## Generate a clip
++
++```bash
++hf download FastVideo/FastMetal-5B-QAD --local-dir ./FastMetal-5B-QAD
++
++python examples/inference/basic/mlx_wan22_generate.py \
++  --mlx-checkpoint ./FastMetal-5B-QAD \
++  --image ./photo.jpg \
++  --prompt "The woman looks at the camera, blinks, and smiles softly. Static camera, realistic video." \
++  --height 960 --width 544 --num-frames 121 \
++  --fast --lean \
++  --output-path ./outputs/photo.mp4
++```
++
++This writes a five-second, 24 fps video to `outputs/photo.mp4`. The text
++encoder, tokenizer and VAE are read from the checkpoint directory. The first run
++also encodes the prompt and the image; both results are cached under
++`~/.cache/fastvideo`, so repeating them is faster.
++
++Use a height and width that are multiples of 32. Without `--fast`,
++`--num-frames` must be one more than a multiple of 4, such as 81 or 121.
++
++## Choose what the crop keeps
++
++The image is scaled to cover the requested size, then cropped around its
++center. To protect a face or another subject, pass its box as fractions of the
++image, `x0,y0,x1,y1`:
++
++```bash
++--image-focus 0.30,0.10,0.70,0.45
++```
++
++Separate several boxes with `;`, most important first. The crop moves only when
++the centered one would cut into a box. FastVideo does not detect faces itself.
++
++## Choose speed or movement
++
++| Flags | Frames generated | Denoise | Peak MLX memory |
++| --- | --- | --- | --- |
++| none | 121 | 45.0 s | 10.1 GiB |
++| `--fast` | 61 | 17.9 s | 7.8 GiB |
++| `--fast --lean` | 61 | 12.6 s | 6.0 GiB |
++| `--fast --fast-factor 4 --lean` | 33 | 5.9 s | 5.7 GiB |
++
++One run each at 544x960 and 121 output frames, with three denoising steps.
++Loading, encoding, decoding and export are not included.
++
++- `--fast` generates fewer frames and interpolates the rest. It also makes
++  movements slower and smaller, and `--fast-factor 4` much more so. See
++  [why fewer frames mean less movement](../design/apple_silicon_fast_mode.md#fewer-frames-mean-less-movement).
++- `--lean` uses a lower-overhead transformer forward, a fused RIFE and the image
++  cache. It cannot be combined with `--fast-spatial` or `--refine`.
++- `--text-encoder-device mps` encodes new prompts faster than the default `cpu`,
++  at the cost of more GPU memory.
++
++## Export options that need an encoder program
++
++`--upscale`, `--output-size`, `--output-fps` and `--seconds` send raw frames to
++an external program given with `--vtpost`, and also need `--lean`. **FastVideo
++does not include this program.** Any executable that follows this contract works:
++
++```text
++PROGRAM WIDTH HEIGHT FPS UPSCALE OUT_WIDTH OUT_HEIGHT OUTPUT.mp4 MBPS
++```
++
++It reads 8-bit BGRA frames of `WIDTH`x`HEIGHT` from standard input until the
++input ends, writes `OUTPUT.mp4`, and exits with 0. On failure it exits with
++another code; the last line it wrote to standard error becomes the error
++message. The video gets its final name only when the program succeeds.
++
++| Flag | Effect |
++| --- | --- |
++| `--upscale` | `1.5` or `2`: the factor the program must enlarge by |
++| `--output-size` | Final `WIDTHxHEIGHT`, with the same proportions |
++| `--output-fps` | Frame rate of the file, such as 48 or 60. Interpolated: same duration and speed, smoother |
++| `--seconds` | Length of a longer clip, made by chaining passes. Needs `--image` |
++| `--free` | With `--seconds`, never return to the start image |
++
++### Clips longer than one pass
++
++`--seconds 30` chains passes of `--num-frames`, each starting on the last frame
++of the previous one. To limit drift, later passes also see the start image,
++every second pass ends on it, and colors are matched to the first frame.
++`--free` removes the return to the image: movement is less constrained, but
++faces and colors drift more. Separate prompts with `|` to change the action
++along the clip:
++
++```bash
++--seconds 20 --prompt "She smiles at the camera | She waves and laughs"
++```
++
++`--seconds` does not support `--decode-backend wan-vae`, `--enhance-prompt`,
++`--save-latents` or `--prompt-embeds-cache`.
++
++## Known limits
++
++- **Stronger colors.** With FastMetal-5B-QAD, saturation rises after the first
++  frame: by about 50% in the 121-frame run above. The
++  [Wan2.2 TI2V 5B Turbo](https://huggingface.co/quanhaol/Wan2.2-TI2V-5B-Turbo)
++  weights kept colors closer to the image in our tests, with
++  `--dmd-denoising-steps 1000,750,500,250`. They must first be converted to an
++  MLX checkpoint, and FastVideo has no converter for that file.
++- **`--refine` and `--fast-spatial`** accept `--image`, but are not recommended
++  with it. `--refine` made the jump after the first frame more visible.
++  `--fast-spatial` denoises far below the trained size and gave blocks of wrong
++  color with the Turbo weights.
++
++## Troubleshooting
++
++- **`--vtpost needs --lean and an existing binary`**: add `--lean` and check the
++  path.
++- **`--image not found`**: the path is relative to the directory you run from.
++- **The head is cut off in a wide clip**: pass the face with `--image-focus`.
++
++## Next steps
++
++- [Fast mode on Apple silicon](../design/apple_silicon_fast_mode.md)
++- [Wan recipes](../cookbook/wan.md)
++- [Support matrix](support_matrix.md#apple-silicon-native-runtime)
+diff --git a/fastvideo/mlx_runtime/image_crop.py b/fastvideo/mlx_runtime/image_crop.py
+new file mode 100644
+index 0000000..7b4349f
+--- /dev/null
++++ b/fastvideo/mlx_runtime/image_crop.py
+@@ -0,0 +1,63 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Choosing which part of a start image to keep. Standard library only, so tools can load it on its own."""
++
++from __future__ import annotations
++
++Box = tuple[float, float, float, float]
++
++# Space to keep around a face, as fractions of its size. Detectors box the face
++# without the hair, so the top needs the most.
++_MARGINS = ((0.25, 0.25), (0.45, 0.2))
++
++
++def parse_boxes(text: str) -> list[Box]:
++    """Parse ``x0,y0,x1,y1;...`` boxes given as fractions of the image; an empty string means none."""
++    boxes = []
++    for part in filter(None, text.split(";")):
++        values = tuple(float(v) for v in part.split(","))
++        if len(values) != 4 or not (values[0] < values[2] and values[1] < values[3]):
++            raise ValueError(f"expected x0,y0,x1,y1 with x0 < x1 and y0 < y1, got {part!r}")
++        boxes.append(values)
++    return boxes
++
++
++def crop_centering(size: tuple[int, int], target: tuple[int, int], focus: list[Box]) -> tuple[float, float]:
++    """Return the ``ImageOps.fit`` centering that keeps ``focus`` in a ``target``-shaped crop of ``size``.
++
++    Starts from the center crop and moves only as far as needed. ``focus`` is ordered by importance:
++    later boxes count only if they are at least half as tall as the first and still fit with it.
++    """
++    if not focus:
++        return 0.5, 0.5
++    scale = min(size[0] / target[0], size[1] / target[1])
++    crop = [target[axis] * scale / size[axis] for axis in (0, 1)]
++    box = focus[0]
++    for other in focus[1:]:
++        union = (min(box[0], other[0]), min(box[1], other[1]), max(box[2], other[2]), max(box[3], other[3]))
++        fits = union[2] - union[0] <= crop[0] and union[3] - union[1] <= crop[1]
++        if fits and other[3] - other[1] >= 0.5 * (focus[0][3] - focus[0][1]):
++            box = union
++    centering = []
++    for axis, (before, after) in enumerate(_MARGINS):
++        slack = 1 - crop[axis]
++        if slack < 1e-6:
++            centering.append(0.5)
++            continue
++        low, high = box[axis], box[axis + 2]
++        face = focus[0][axis + 2] - focus[0][axis]
++        spare = crop[axis] - (high - low)
++        if spare < 0:  # larger than the crop: show its middle
++            start = (low + high - crop[axis]) / 2
++        else:
++            shrink = min(1.0, spare / ((before + after) * face))
++            start = min(max(slack / 2, high + after * face * shrink - crop[axis]), low - before * face * shrink)
++        centering.append(min(max(start / slack, 0.0), 1.0))
++    return centering[0], centering[1]
++
++
++def crop_window(size: tuple[int, int], target: tuple[int, int], focus: list[Box]) -> Box:
++    """Return the area ``crop_centering`` keeps, as fractions of the image."""
++    scale = min(size[0] / target[0], size[1] / target[1])
++    crop = [target[axis] * scale / size[axis] for axis in (0, 1)]
++    left, top = (c * (1 - crop[axis]) for axis, c in enumerate(crop_centering(size, target, focus)))
++    return left, top, left + crop[0], top + crop[1]
+diff --git a/fastvideo/mlx_runtime/rife_fast.py b/fastvideo/mlx_runtime/rife_fast.py
+new file mode 100644
+index 0000000..c34c5a3
+--- /dev/null
++++ b/fastvideo/mlx_runtime/rife_fast.py
+@@ -0,0 +1,154 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Fused RIFE 4.25 inference: Metal kernels for warp and resize, then ``mx.compile``.
++
++The vendored port builds its bilinear warp and resize from gathers and
++full-size coordinate grids, which costs more than the convolutions. The kernels
++here compute the same values in one pass per pixel.
++"""
++
++from __future__ import annotations
++
++from collections import deque
++from collections.abc import Iterable, Iterator
++from fractions import Fraction
++from functools import lru_cache
++
++import numpy as np
++
++_BILINEAR = """
++    int N = src_shape[0], H = src_shape[1], W = src_shape[2], C = src_shape[3];
++    int n = thread_position_in_grid.z, y = thread_position_in_grid.y, x = thread_position_in_grid.x;
++    size_t at = (size_t(n) * OH + y) * OW + x;
++    %s
++    fx = clamp(fx, 0.0f, float(W - 1));
++    fy = clamp(fy, 0.0f, float(H - 1));
++    int x0 = int(fx), y0 = int(fy);
++    int x1 = min(x0 + 1, W - 1), y1 = min(y0 + 1, H - 1);
++    float ax = fx - x0, ay = fy - y0;
++    size_t base = size_t(n) * H * W;
++    size_t a = (base + size_t(y0) * W + x0) * C, b = (base + size_t(y0) * W + x1) * C;
++    size_t c = (base + size_t(y1) * W + x0) * C, d = (base + size_t(y1) * W + x1) * C;
++    for (int k = 0; k < C; ++k) {
++        float top = mix(float(src[a + k]), float(src[b + k]), ax);
++        float bottom = mix(float(src[c + k]), float(src[d + k]), ax);
++        out[at * C + k] = T(mix(top, bottom, ay));
++    }
++"""
++_WARP = _BILINEAR % "float fx = x + float(flow[2 * at]), fy = y + float(flow[2 * at + 1]);"
++_RESIZE = _BILINEAR % "float fx = (x + 0.5f) * W / OW - 0.5f, fy = (y + 0.5f) * H / OH - 0.5f;"
++
++
++@lru_cache(maxsize=2)
++def _kernel(name: str):
++    import mlx.core as mx
++
++    warping = name == "warp"
++    return mx.fast.metal_kernel(name=f"rife_{name}",
++                                input_names=["src", "flow"] if warping else ["src"],
++                                output_names=["out"],
++                                source=_WARP if warping else _RESIZE)
++
++
++def _run(name, inputs, height, width):
++    src = inputs[0]
++    shape = (src.shape[0], height, width, src.shape[3])
++    return _kernel(name)(inputs=inputs,
++                         template=[("T", src.dtype), ("OH", height), ("OW", width)],
++                         grid=(width, height, src.shape[0]),
++                         threadgroup=(16, 16, 1),
++                         output_shapes=[shape],
++                         output_dtypes=[src.dtype])[0]
++
++
++def warp(src, flow):
++    """Backward bilinear warp with border padding; ``flow`` is ``[N, H, W, 2]`` in pixels (x, y)."""
++    return _run("warp", [src, flow], flow.shape[1], flow.shape[2])
++
++
++def resize(src, scale: float):
++    """Bilinear resize, ``align_corners=False``."""
++    if scale == 1:
++        return src
++    return _run("resize", [src], int(src.shape[1] * scale), int(src.shape[2] * scale))
++
++
++def _forward(net, img0, img1, f0, f1, when, scales, dtype):
++    """RIFE at ``when`` (0 to 1) between the images. Flow stays fp32 (pixel coordinates); convolutions run in ``dtype``."""
++    import mlx.core as mx
++
++    from fastvideo.third_party.rife_mlx.ops.spatial import pixel_shuffle_nhwc
++
++    when = mx.broadcast_to(when.astype(dtype), (*img0.shape[:3], 1))
++    warped0, warped1 = img0, img1
++    flow = mask = feat = None
++    for block, scale in zip((net.block0, net.block1, net.block2, net.block3, net.block4), scales, strict=True):
++        if flow is None:
++            x = resize(mx.concatenate([img0, img1, f0, f1, when], axis=-1), 1 / scale)
++        else:
++            x = mx.concatenate(
++                [warped0, warped1, warp(f0, flow[..., :2]), warp(f1, flow[..., 2:]), when, mask, feat], axis=-1)
++            x = mx.concatenate([resize(x, 1 / scale), (resize(flow, 1 / scale) / scale).astype(dtype)], axis=-1)
++        for conv in (*block.conv0, *block.convblock):
++            x = conv(x)
++        x = resize(pixel_shuffle_nhwc(block.lastconv(x), 2), scale)
++        delta = x[..., :4].astype(mx.float32) * scale
++        flow = delta if flow is None else flow + delta
++        mask, feat = x[..., 4:5], x[..., 5:]
++        warped0, warped1 = warp(img0, flow[..., :2]), warp(img1, flow[..., 2:])
++    mask = mx.sigmoid(mask)
++    return warped0 * mask + warped1 * (1 - mask)
++
++
++@lru_cache(maxsize=1)
++def _load():
++    """A private fp16 RIFE instance, so the shared fp32 model is left alone."""
++    import mlx.core as mx
++    from mlx.utils import tree_map
++
++    from fastvideo.mlx_runtime.rife_interp import load_model
++
++    model = load_model.__wrapped__()
++    net, scales = model.flownet, tuple(model.scale_list)
++    net.update(tree_map(lambda p: p.astype(mx.float16), net.parameters()))
++    step = mx.compile(lambda a, b, fa, fb, when: _forward(net, a, b, fa, fb, when, scales, mx.float16))
++    return model.pad_to, mx.compile(net.encode), step
++
++
++def interpolate(frames: Iterable[np.ndarray], step: Fraction, *, lookahead: int = 4) -> Iterator[np.ndarray]:
++    """Resample ``[H, W, 3]`` uint8 frames in time: one output every ``step`` input frames, from the first to the last.
++
++    Outputs that fall on an input frame are that frame, unchanged; RIFE makes the others. Streams: up to
++    ``lookahead`` of them run on the GPU while the caller consumes earlier ones.
++    """
++    import mlx.core as mx
++
++    pad_to, encode, between = _load()
++    pending: deque = deque()
++
++    def drain(limit):
++        while len(pending) > limit:
++            yield np.array(pending.popleft())
++
++    position = Fraction(0)  # of the next output, counted from the input frame ``previous``
++    previous = None
++    for frame in frames:
++        height, width, _ = frame.shape
++        image = mx.pad(mx.array(frame)[None].astype(mx.float16) / 255,
++                       [(0, 0), (0, -height % pad_to), (0, -width % pad_to), (0, 0)])
++        current = (frame, image, encode(image))
++        if previous is not None:
++            while position < 1:
++                if position == 0:
++                    pending.append(previous[0])
++                else:
++                    made = between(previous[1], image, previous[2], current[2], mx.array(float(position)))
++                    made = mx.round(mx.clip(made[0, :height, :width].astype(mx.float32), 0, 1) * 255).astype(mx.uint8)
++                    mx.async_eval(made)
++                    pending.append(made)
++                position += step
++                yield from drain(lookahead)
++            position -= 1
++        previous = current
++    yield from drain(0)
++    if previous is not None and position == 0:
++        yield previous[0]
+diff --git a/fastvideo/mlx_runtime/taehv_fast.py b/fastvideo/mlx_runtime/taehv_fast.py
+new file mode 100644
+index 0000000..378f886
+--- /dev/null
++++ b/fastvideo/mlx_runtime/taehv_fast.py
+@@ -0,0 +1,98 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Streaming TAEHV decode: channels-last fp16, a few latent frames at a time.
++
++``MLXTAEHVDecoder`` decodes the whole clip at once in fp32, which needs tens of
++GB at 720p. Its only temporal links are the MemBlocks, each reading the previous
++frame, so carrying those nine frames between chunks gives the same result.
++"""
++
++from __future__ import annotations
++
++from collections.abc import Iterator
++from functools import lru_cache
++from pathlib import Path
++
++import numpy as np
++
++_STAGES = (((3, 4, 5), 7, 1, 8), ((9, 10, 11), 13, 2, 14), ((15, 16, 17), 19, 2, 20))
++_TRIM = 3
++
++
++def _conv(x, w, name):
++    import mlx.core as mx
++
++    weight, bias = w[f"{name}.weight"], w.get(f"{name}.bias")
++    y = mx.conv2d(x, weight, padding=weight.shape[1] // 2)
++    return y if bias is None else y + bias
++
++
++def decode_chunk(w: dict, x, memory: list):
++    """``x`` is ``[T, H, W, C]``. Returns ``[4T, H', W', 3]`` in [0, 1] and the new memory."""
++    import mlx.core as mx
++
++    new_memory = []
++    x = mx.maximum(_conv(mx.tanh(x / 3) * 3, w, "decoder.1"), 0)
++    for blocks, grow, stride, out_conv in _STAGES:
++        for block in blocks:
++            past = mx.concatenate([memory[len(new_memory)], x[:-1]], axis=0)
++            new_memory.append(x[-1:])
++            h = mx.concatenate([x, past], axis=-1)
++            for layer in (0, 2):
++                h = mx.maximum(_conv(h, w, f"decoder.{block}.conv.{layer}"), 0)
++            x = mx.maximum(_conv(h, w, f"decoder.{block}.conv.4") + x, 0)
++        x = mx.repeat(mx.repeat(x, 2, axis=1), 2, axis=2)
++        x = _conv(x, w, f"decoder.{grow}.conv")
++        t, height, width, channels = x.shape
++        x = x.reshape(t, height, width, stride, channels // stride).transpose(0, 3, 1, 2, 4)
++        x = _conv(x.reshape(t * stride, height, width, channels // stride), w, f"decoder.{out_conv}")
++    x = _conv(mx.maximum(x, 0), w, "decoder.22")
++    t, height, width, channels = x.shape
++    p = int((channels // 3)**0.5)
++    x = x.reshape(t, height, width, 3, p, p).transpose(0, 1, 4, 2, 5, 3)
++    return mx.clip(x.reshape(t, height * p, width * p, 3), 0, 1), new_memory
++
++
++def empty_memory(w: dict, height: int, width: int) -> list:
++    import mlx.core as mx
++
++    dtype = w["decoder.1.weight"].dtype
++    return [
++        mx.zeros((1, height << stage, width << stage, w[f"decoder.{block}.conv.4.weight"].shape[0]), dtype=dtype)
++        for stage, (blocks, *_) in enumerate(_STAGES) for block in blocks
++    ]
++
++
++@lru_cache(maxsize=1)
++def _load(checkpoint: Path):
++    import mlx.core as mx
++
++    from fastvideo.mlx_runtime.wan_vae import _load_torch_state
++
++    weights = {}
++    for name, value in _load_torch_state(checkpoint).items():
++        if name.startswith("decoder."):
++            array = mx.array(value).astype(mx.float16)
++            weights[name] = array.transpose(0, 2, 3, 1) if array.ndim == 4 else array
++
++    def step(x, *memory):
++        frames, memory = decode_chunk(weights, x, list(memory))
++        return mx.round(frames.astype(mx.float32) * 255).astype(mx.uint8), *memory
++
++    return weights, mx.compile(step)
++
++
++def stream_decode(latents: np.ndarray, *, chunk: int = 4) -> Iterator[np.ndarray]:
++    """Decode ``[1, C, T, H, W]`` latents, yielding ``[H, W, 3]`` uint8 frames in order."""
++    import mlx.core as mx
++
++    from fastvideo.mlx_runtime.wan_vae import ensure_taehv_checkpoint
++
++    weights, step = _load(ensure_taehv_checkpoint(z_dim=latents.shape[1]))
++    x = mx.array(latents[0].transpose(1, 2, 3, 0)).astype(mx.float16)
++    memory = empty_memory(weights, x.shape[1], x.shape[2])
++    skip = _TRIM
++    for start in range(0, x.shape[0], chunk):
++        frames, *memory = step(x[start:start + chunk], *memory)
++        mx.eval(frames, *memory)
++        yield from np.array(frames)[skip:]
++        skip = 0
+diff --git a/fastvideo/mlx_runtime/wan22_fast.py b/fastvideo/mlx_runtime/wan22_fast.py
+new file mode 100644
+index 0000000..0b3d12a
+--- /dev/null
++++ b/fastvideo/mlx_runtime/wan22_fast.py
+@@ -0,0 +1,133 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Lower-overhead forward for ``MLXWan22DiT``: same math, fewer and smaller passes.
++
++The reference block expands the timestep modulation to every token in fp32
++(``[B, L, 6, dim]``) although it only varies per latent frame, and runs norms,
++rotary embeddings and bias adds as separate full-size passes. Here modulation
++stays ``[B, T, 1, dim]``, norms use the fused ``mx.fast`` kernels, and rotary
++embedding plus the head transpose is one Metal kernel. ``mx.compile`` fuses the
++remaining elementwise work into its neighbours.
++"""
++
++from __future__ import annotations
++
++from functools import lru_cache
++from typing import TYPE_CHECKING
++
++from fastvideo.mlx_runtime.fastwan import gelu_tanh, linear, silu, timestep_embedding, weight_dtype
++
++if TYPE_CHECKING:
++    import mlx.core as mx
++
++    from fastvideo.mlx_runtime.wan22 import MLXWan22DiT
++
++_ROPE_SOURCE = """
++    uint pair = thread_position_in_grid.x;
++    uint token = thread_position_in_grid.y;
++    uint head = thread_position_in_grid.z;
++    uint heads = x_shape[1], dim = x_shape[2], tokens = x_shape[0];
++    size_t src = (size_t(token) * heads + head) * dim + 2 * pair;
++    size_t dst = (size_t(head) * tokens + token) * dim + 2 * pair;
++    size_t rot = size_t(token) * dim + 2 * pair;
++    float a = float(x[src]), b = float(x[src + 1]);
++    float c = cos_table[rot], s = sin_table[rot];
++    out[dst] = T(a * c - b * s);
++    out[dst + 1] = T(b * c + a * s);
++"""
++
++
++@lru_cache(maxsize=1)
++def _rope_kernel():
++    import mlx.core as mx
++
++    return mx.fast.metal_kernel(name="wan22_rope_heads_first",
++                                input_names=["x", "cos_table", "sin_table"],
++                                output_names=["out"],
++                                source=_ROPE_SOURCE)
++
++
++def rope_heads_first(x: mx.array, cos: mx.array, sin: mx.array) -> mx.array:
++    """Rotate ``[1, L, H, D]`` by pairwise ``[L, D]`` tables, returning ``[1, H, L, D]``."""
++    _, tokens, heads, dim = x.shape
++    return _rope_kernel()(
++        inputs=[x[0], cos, sin],
++        template=[("T", x.dtype)],
++        grid=(dim // 2, tokens, heads),
++        threadgroup=(dim // 2, 4, 1),
++        output_shapes=[(1, heads, tokens, dim)],
++        output_dtypes=[x.dtype],
++    )[0]
++
++
++def _block(block, hidden, ehs, mod, cos, sin):
++    """``hidden`` is ``[1, T, S, dim]``; ``mod`` is ``[1, T, 6, dim]`` in fp32."""
++    import mlx.core as mx
++
++    w = block.weights
++    dtype = hidden.dtype
++    batch, frames, spatial, dim = hidden.shape
++    heads, head_dim = block.num_heads, block.head_dim
++    e = w["scale_shift_table"][None].astype(mx.float32) + mod
++    shift_msa, scale_msa, gate_msa, c_shift, c_scale, c_gate = mx.split(e, 6, axis=2)
++
++    def lin(x, name):
++        return linear(x, w[f"{name}.weight"], w.get(f"{name}.bias"))
++
++    x = mx.fast.layer_norm(hidden, None, None, block.eps)
++    x = (x * (1.0 + scale_msa) + shift_msa).astype(dtype).reshape(batch, -1, dim)
++    q = mx.fast.rms_norm(lin(x, "to_q"), w["norm_q.weight"], block.eps).astype(dtype)
++    k = mx.fast.rms_norm(lin(x, "to_k"), w["norm_k.weight"], block.eps).astype(dtype)
++    v = lin(x, "to_v").reshape(batch, -1, heads, head_dim).transpose(0, 2, 1, 3)
++    q = rope_heads_first(q.reshape(batch, -1, heads, head_dim), cos, sin)
++    k = rope_heads_first(k.reshape(batch, -1, heads, head_dim), cos, sin)
++    attn = mx.fast.scaled_dot_product_attention(q, k, v, scale=head_dim**-0.5)
++    attn = lin(attn.transpose(0, 2, 1, 3).reshape(batch, -1, dim), "to_out")
++    hidden = (hidden + attn.reshape(hidden.shape) * gate_msa).astype(dtype)
++
++    x = mx.fast.layer_norm(hidden, w["self_attn_residual_norm.norm.weight"].astype(dtype),
++                           w["self_attn_residual_norm.norm.bias"].astype(dtype), block.eps)
++    q = mx.fast.rms_norm(lin(x.reshape(batch, -1, dim), "attn2.to_q"), w["attn2.norm_q.weight"], block.eps)
++    k = mx.fast.rms_norm(lin(ehs, "attn2.to_k"), w["attn2.norm_k.weight"], block.eps)
++    q, k, v = (t.astype(dtype).reshape(batch, -1, heads, head_dim).transpose(0, 2, 1, 3)
++               for t in (q, k, lin(ehs, "attn2.to_v")))
++    cross = mx.fast.scaled_dot_product_attention(q, k, v, scale=head_dim**-0.5)
++    hidden = hidden + lin(cross.transpose(0, 2, 1, 3).reshape(batch, -1, dim), "attn2.to_out").reshape(hidden.shape)
++
++    x = mx.fast.layer_norm(hidden, None, None, block.eps)
++    x = (x * (1.0 + c_scale) + c_shift).astype(dtype).reshape(batch, -1, dim)
++    x = lin(gelu_tanh(lin(x, "ffn.fc_in")), "ffn.fc_out")
++    return (hidden + x.reshape(hidden.shape) * c_gate).astype(dtype)
++
++
++def fast_forward(model: MLXWan22DiT, latents: mx.array, encoder_hidden_states: mx.array, frame_timesteps: mx.array,
++                 cos: mx.array, sin: mx.array) -> mx.array:
++    """Drop-in for ``MLXWan22DiT._forward`` taking one timestep per latent frame, ``[1, T]``."""
++    import mlx.core as mx
++
++    w = model.weights
++    batch, _, frames, height, width = latents.shape
++    pt, ph, pw = model.patch_size
++    if batch != 1 or pt != 1 or frame_timesteps.shape != (1, frames):
++        raise ValueError(f"fast_forward needs batch 1, temporal patch 1 and [1, {frames}] timesteps, "
++                         f"got {latents.shape}, {pt}, {frame_timesteps.shape}")
++
++    def lin(x, name):
++        return linear(x, w[f"{name}.weight"], w.get(f"{name}.bias"))
++
++    hidden = model._patch_embed(latents)
++    dtype = hidden.dtype
++    hidden = hidden.reshape(batch, frames, -1, model.hidden_size)
++    t = timestep_embedding(frame_timesteps.reshape(-1), model.freq_dim).astype(
++        weight_dtype(w["condition_embedder.time_embedder.linear_1.weight"]))
++    temb = lin(silu(lin(t, "condition_embedder.time_embedder.linear_1")), "condition_embedder.time_embedder.linear_2")
++    mod = lin(silu(temb), "condition_embedder.time_proj").reshape(1, frames, 6, -1).astype(mx.float32)
++    ehs = lin(gelu_tanh(lin(encoder_hidden_states, "condition_embedder.text_embedder.linear_1")),
++              "condition_embedder.text_embedder.linear_2")
++    for block in model.blocks:
++        hidden = _block(block, hidden, ehs, mod, cos, sin)
++
++    e = w["scale_shift_table"][None].astype(mx.float32) + temb.reshape(1, frames, 1, -1).astype(mx.float32)
++    shift, scale = mx.split(e, 2, axis=2)
++    out = (mx.fast.layer_norm(hidden, None, None, model.eps) * (1.0 + scale) + shift).astype(dtype)
++    out = lin(out, "proj_out").reshape(batch, frames, height // ph, width // pw, pt, ph, pw, model.out_channels)
++    return out.transpose(0, 7, 1, 4, 2, 5, 3, 6).reshape(batch, model.out_channels, frames, height, width)
+diff --git a/fastvideo/mlx_runtime/wan22_i2v.py b/fastvideo/mlx_runtime/wan22_i2v.py
+new file mode 100644
+index 0000000..0a6dc2c
+--- /dev/null
++++ b/fastvideo/mlx_runtime/wan22_i2v.py
+@@ -0,0 +1,108 @@
++# SPDX-License-Identifier: Apache-2.0
++"""First-frame image conditioning for Wan2.2-TI2V-5B on the MLX runtime.
++
++The TAEHV used for decoding has no encoder, so the image goes through the full
++``AutoencoderKLWan`` encoder on torch. The result is the normalized latent the
++DiT was trained on: ``(posterior_mode - latents_mean) / latents_std``.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import os
++from pathlib import Path
++
++import numpy as np
++
++from fastvideo.mlx_runtime.image_crop import Box, crop_centering, parse_boxes  # noqa: F401 (parse_boxes is re-exported)
++from fastvideo.mlx_runtime.wan_vae import WanVAEConfigView
++
++
++def load_image_cover_crop(image_path: str | Path, *, height: int, width: int,
++                          focus: list[Box] | None = None) -> np.ndarray:
++    """Load an RGB image, scale it to cover ``height x width`` and crop it.
++
++    The crop is centered unless that would cut into ``focus`` (see ``crop_centering``).
++    Returns ``[H, W, 3]`` float32 in [-1, 1].
++    """
++    from PIL import Image, ImageOps
++
++    with Image.open(image_path) as source:
++        image = ImageOps.exif_transpose(source).convert("RGB")
++    image = ImageOps.fit(image, (width, height), method=Image.Resampling.LANCZOS,
++                         centering=crop_centering(image.size, (width, height), focus or []))
++    return np.asarray(image, dtype=np.float32) / 127.5 - 1.0
++
++
++def normalize_latents_np(latents: np.ndarray, config: WanVAEConfigView) -> np.ndarray:
++    """Inverse of ``denormalize_latents_np``."""
++    mean = np.asarray(config.latents_mean, dtype=np.float32).reshape(1, -1, 1, 1, 1)
++    std = np.asarray(config.latents_std, dtype=np.float32).reshape(1, -1, 1, 1, 1)
++    return (latents.astype(np.float32) - mean) / std
++
++
++def _load_cached(path: Path) -> np.ndarray | None:
++    """Return the cached array, or None when it is missing or damaged (it is then encoded again)."""
++    try:
++        return np.load(path)
++    except (OSError, ValueError, EOFError):
++        return None
++
++
++def _save_cached(path: Path, latents: np.ndarray) -> None:
++    """Write in one step, so an interrupted run never leaves half a file."""
++    partial = path.with_name(f"{path.name}.{os.getpid()}.partial")
++    with partial.open("wb") as file:
++        np.save(file, latents)
++    partial.replace(path)
++
++
++def encode_first_frame_latents(
++    pixels: list[np.ndarray],
++    *,
++    vae_dir: Path,
++    device: str = "auto",
++    cache_dir: Path | None = None,
++) -> list[np.ndarray]:
++    """Encode ``[H, W, 3]`` images in [-1, 1] to normalized ``[1, C, 1, h, w]`` latents.
++
++    ``[4n + 1, H, W, 3]`` clips work too and give ``n + 1`` latent frames. Takes a list so ``--refine`` can encode both resolutions with one VAE load.
++    With ``cache_dir``, latents are stored by content so a repeat image skips the VAE.
++    """
++    vae_dir = Path(vae_dir)
++    paths = None
++    if cache_dir is not None:
++        weights = sorted(vae_dir.glob("*.safetensors"))
++        vae_id = repr([(p.name, p.stat().st_size) for p in weights]).encode() + (vae_dir / "config.json").read_bytes()
++        paths = [
++            cache_dir / f"wan22_image_{hashlib.sha256(vae_id + repr(p.shape).encode() + p.tobytes()).hexdigest()[:32]}.npy"
++            for p in pixels
++        ]
++        cached = [_load_cached(path) for path in paths]
++        if all(latents is not None for latents in cached):
++            return cached
++
++    import torch
++    from diffusers import AutoencoderKLWan
++
++    from fastvideo.mlx_runtime.memory import cleanup_torch_mps
++
++    if device == "auto":
++        device = "mps" if torch.backends.mps.is_available() else "cpu"
++    config = WanVAEConfigView.from_vae_dir(Path(vae_dir))
++    vae = AutoencoderKLWan.from_pretrained(vae_dir, torch_dtype=torch.float32, local_files_only=True).to(device)
++    vae.eval()
++    encoded = []
++    with torch.no_grad():
++        for image in pixels:
++            clip = torch.from_numpy(image if image.ndim == 4 else image[None])
++            video = clip.permute(3, 0, 1, 2)[None].contiguous().to(device)
++            mode = vae.encode(video).latent_dist.mode()
++            encoded.append(normalize_latents_np(mode.float().cpu().numpy(), config))
++    del vae, video, mode
++    cleanup_torch_mps()
++    if paths is not None:
++        paths[0].parent.mkdir(parents=True, exist_ok=True)
++        for path, latents in zip(paths, encoded, strict=True):
++            _save_cached(path, latents)
++    return encoded
+diff --git a/fastvideo/mlx_runtime/wan22_long.py b/fastvideo/mlx_runtime/wan22_long.py
+new file mode 100644
+index 0000000..81c837b
+--- /dev/null
++++ b/fastvideo/mlx_runtime/wan22_long.py
+@@ -0,0 +1,131 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Clips longer than one Wan2.2 pass, made by chaining passes.
++
++Each pass starts on the last frame of the previous one. Alone, that drifts: colors
++shift and faces turn into someone else within 20 s. Three things hold it together:
++
++* the start image is an extra clean latent frame in every later pass, placed
++  ``ANCHOR_GAP`` latent frames in the past;
++* every second pass also ends on the start image (``return_home``);
++* each pass is color-matched to the first frame, ramped so no step is visible.
++"""
++
++from __future__ import annotations
++
++import time
++from collections.abc import Callable, Iterator, Sequence
++from typing import TYPE_CHECKING
++
++import numpy as np
++
++from fastvideo.mlx_runtime.sampling import dmd_step, pred_noise_to_pred_video
++
++if TYPE_CHECKING:
++    import mlx.core as mx
++
++ANCHOR_GAP = 4
++
++
++def pass_count(keyframes: int, latent_frames: int) -> int:
++    """Passes needed for ``keyframes``: the first gives ``4n - 3`` frames, later ones repeat a frame."""
++    return 1 + max(0, -(-(keyframes - 4 * latent_frames + 3) // (4 * latent_frames - 4)))
++
++
++def sample_pass(forward: Callable[..., mx.array], text: mx.array, noise: mx.array, rope: tuple, schedule,
++                timesteps: Sequence[float], clean: dict[int, mx.array], rng: np.random.Generator) -> mx.array:
++    """DMD sampling with the latent frames in ``clean`` held fixed and conditioned at timestep 0."""
++    import mlx.core as mx
++
++    def pin(x):
++        frames = [clean[f].astype(x.dtype) if f in clean else x[:, :, f:f + 1] for f in range(x.shape[2])]
++        return mx.concatenate(frames, axis=2)
++
++    x = pin(noise)
++    for i, t in enumerate(timesteps):
++        frame_t = mx.array([[0.0 if f in clean else float(t) for f in range(x.shape[2])]])
++        pred = forward(x.astype(mx.float16), text, frame_t, *rope).astype(mx.float32)
++        current = x.astype(mx.float32)
++        if i + 1 < len(timesteps):
++            out = dmd_step(latents=current, noise_input_latent=current, pred_noise=pred, schedule=schedule,
++                           timestep=float(t), next_timestep=float(timesteps[i + 1]),
++                           noise=mx.array(rng.standard_normal(tuple(x.shape)).astype(np.float32)))
++        else:
++            out = pred_noise_to_pred_video(pred, current, schedule.sigma_for(float(t)))
++        x = pin(out.astype(x.dtype))
++        mx.eval(x)
++    return x
++
++
++def _lab(frame: np.ndarray) -> np.ndarray:
++    import cv2
++
++    return cv2.cvtColor(frame.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
++
++
++def color_stats(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
++    lab = _lab(frame).reshape(-1, 3)
++    return lab.mean(0), lab.std(0)
++
++
++def match_colors(frame: np.ndarray, source: tuple, target: tuple, amount: float) -> np.ndarray:
++    """Move ``frame`` by ``amount`` (0 to 1) along the correction that maps ``source`` stats onto ``target``."""
++    import cv2
++
++    lab = _lab(frame)
++    gain = np.clip(target[1] / np.maximum(source[1], 1e-3), 0.8, 1.25)
++    corrected = (lab - source[0]) * gain + target[0]
++    rgb = cv2.cvtColor((lab + (corrected - lab) * amount).astype(np.float32), cv2.COLOR_LAB2RGB)
++    return (np.clip(rgb, 0, 1) * 255).round().astype(np.uint8)
++
++
++def extend(*, forward: Callable[..., mx.array], texts: Sequence[mx.array], noise: Callable[[], mx.array], rope: tuple,
++           schedule, timesteps: Sequence[float], start: mx.array, home: mx.array | None,
++           encode: Callable[[np.ndarray], mx.array], decode: Callable[[np.ndarray], Iterator[np.ndarray]],
++           keyframes: int, rng: np.random.Generator, stats: dict[str, float]) -> Iterator[np.ndarray]:
++    """Yield ``keyframes`` uint8 ``[H, W, 3]`` frames, pass by pass.
++
++    ``rope`` must cover ``ANCHOR_GAP`` more latent frames than ``noise()`` has. ``start`` is the image as a
++    first latent frame, ``home`` the same image as a later one (or None to never return to it). ``texts`` are
++    spread evenly over the passes. Times are added to ``stats``.
++    """
++    import mlx.core as mx
++
++    def timed(name, function, *args):
++        begin = time.perf_counter()
++        result = function(*args)
++        stats[name] = stats.get(name, 0.0) + time.perf_counter() - begin
++        return result
++
++    target = None
++    condition = start
++    done = index = 0
++    passes = None
++    while done < keyframes:
++        x = noise()
++        length = x.shape[2]
++        if passes is None:
++            passes = pass_count(keyframes, length)
++            tokens = rope[0].shape[0] // (length + ANCHOR_GAP)
++        text = texts[index * len(texts) // passes]
++        if index == 0:
++            clean, positions = {0: condition}, range(length)
++        else:
++            clean, positions = {0: start, 1: condition}, [0, *range(ANCHOR_GAP, ANCHOR_GAP + length)]
++            if home is not None and index % 2 == 1:
++                clean[length] = home
++            x = mx.concatenate([start.astype(x.dtype), x], axis=2)
++        rows = mx.concatenate([mx.arange(p * tokens, (p + 1) * tokens) for p in positions])
++        latents = timed("denoise_s", sample_pass, forward, text, x, tuple(table[rows] for table in rope), schedule,
++                        timesteps, clean, rng)
++        latents = np.array(latents[:, :, -length:].astype(mx.float32))
++        frames = timed("decode_s", lambda z: list(decode(z)), latents)
++        target = target or color_stats(frames[0])
++        source = color_stats(frames[-1])
++        new = frames if index == 0 else frames[1:]
++        for i, frame in enumerate(new[:keyframes - done]):
++            frame = match_colors(frame, source, target, (i + 1) / len(new))
++            yield frame
++        done += len(new)
++        index += 1
++        if done < keyframes:
++            condition = timed("encode_s", encode, frame)
+diff --git a/fastvideo/tests/mlx/test_wan22_i2v.py b/fastvideo/tests/mlx/test_wan22_i2v.py
+new file mode 100644
+index 0000000..42a412d
+--- /dev/null
++++ b/fastvideo/tests/mlx/test_wan22_i2v.py
+@@ -0,0 +1,195 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Unit tests for Wan2.2 first-frame image conditioning (no model weights)."""
++
++from __future__ import annotations
++
++import numpy as np
++import pytest
++
++mx = pytest.importorskip("mlx.core")
++
++from fastvideo.mlx_runtime.wan22_i2v import crop_centering, load_image_cover_crop, normalize_latents_np, parse_boxes  # noqa: E402
++from fastvideo.mlx_runtime.wan22_sample import sample_wan22_dmd  # noqa: E402
++from fastvideo.mlx_runtime.wan_vae import WanVAEConfigView, denormalize_latents_np  # noqa: E402
++
++SHAPE = (1, 4, 3, 4, 6)
++FIRST_FRAME_TOKENS = 6
++
++
++class _RecordingDiT:
++    patch_size = (1, 2, 2)
++
++    def __init__(self) -> None:
++        self.inputs: list[np.ndarray] = []
++        self.timesteps: list[np.ndarray] = []
++
++    def __call__(self, latents, encoder_hidden_states, timestep, freqs_cis):
++        self.inputs.append(np.array(latents.astype(mx.float32)))
++        self.timesteps.append(np.array(timestep))
++        return latents * 0.5
++
++
++def _sample(first_frame=None):
++    model = _RecordingDiT()
++    noise = mx.array(np.random.default_rng(1).standard_normal(SHAPE).astype(np.float32))
++    out = sample_wan22_dmd(model, mx.zeros((1, 1, 1)), noise, (None, None), first_frame_latents=first_frame)
++    return model, np.array(out)
++
++
++def test_first_frame_is_clean_at_every_step_and_in_the_output() -> None:
++    image = np.random.default_rng(2).standard_normal((1, 4, 1, 4, 6)).astype(np.float32)
++    model, out = _sample(mx.array(image))
++    assert len(model.inputs) == 3
++    for seen in model.inputs:
++        np.testing.assert_allclose(seen[:, :, :1], image, atol=1e-3)
++    np.testing.assert_array_equal(out[:, :, :1], image)
++
++
++def test_only_first_frame_tokens_get_timestep_zero() -> None:
++    model, _ = _sample(mx.zeros((1, 4, 1, 4, 6)))
++    plain, _ = _sample()
++    for conditioned, unconditioned in zip(model.timesteps, plain.timesteps, strict=True):
++        assert (conditioned[:, :FIRST_FRAME_TOKENS] == 0).all()
++        np.testing.assert_array_equal(conditioned[:, FIRST_FRAME_TOKENS:], unconditioned[:, FIRST_FRAME_TOKENS:])
++        assert (unconditioned > 0).all()
++
++
++def test_wrong_latent_shape_is_rejected() -> None:
++    with pytest.raises(ValueError, match="first_frame_latents must have shape"):
++        _sample(mx.zeros((1, 4, 1, 4, 4)))
++
++
++def test_normalize_inverts_denormalize() -> None:
++    config = WanVAEConfigView(z_dim=2, latents_mean=(0.5, -1.0), latents_std=(2.0, 0.25))
++    latents = np.random.default_rng(3).standard_normal((1, 2, 1, 3, 3)).astype(np.float32)
++    np.testing.assert_allclose(normalize_latents_np(denormalize_latents_np(latents, config), config), latents,
++                               atol=1e-5)
++
++
++def test_cover_crop_keeps_the_center_and_the_value_range(tmp_path) -> None:
++    from PIL import Image
++
++    pixels = np.zeros((40, 120, 3), dtype=np.uint8)
++    pixels[:, 40:80] = 255
++    path = tmp_path / "wide.png"
++    Image.fromarray(pixels).save(path)
++    out = load_image_cover_crop(path, height=32, width=32)
++    assert out.shape == (32, 32, 3)
++    assert out[16, 16].min() == pytest.approx(1.0)
++    assert out.min() >= -1.0 and out.max() <= 1.0
++
++
++def _window(size, target, focus):
++    """The crop as (x0, y0, x1, y1) fractions of the image."""
++    scale = min(size[0] / target[0], size[1] / target[1])
++    crop = [target[axis] * scale / size[axis] for axis in (0, 1)]
++    start = [c * (1 - crop[axis]) for axis, c in enumerate(crop_centering(size, target, focus))]
++    return start[0], start[1], start[0] + crop[0], start[1] + crop[1]
++
++
++PORTRAIT, LANDSCAPE = (1280, 1664), (960, 544)
++
++
++@pytest.mark.parametrize("face", [(0.3, 0.09, 0.52, 0.26), (0.3, 0.8, 0.5, 0.97), (0.2, 0.2, 0.8, 0.6), (0.4, 0, 0.6, 0.1)])
++def test_crop_keeps_the_whole_face(face) -> None:
++    window = _window(PORTRAIT, LANDSCAPE, [face])
++    assert window[1] <= face[1] + 1e-9 and window[3] >= face[3] - 1e-9
++    assert window[1] >= -1e-9 and window[3] <= 1 + 1e-9
++
++
++def test_crop_stays_centered_without_a_face_or_when_it_already_fits() -> None:
++    assert crop_centering(PORTRAIT, LANDSCAPE, []) == (0.5, 0.5)
++    assert crop_centering(PORTRAIT, LANDSCAPE, [(0.4, 0.45, 0.6, 0.55)]) == (0.5, 0.5)
++    assert crop_centering((960, 544), LANDSCAPE, [(0.0, 0.0, 0.1, 0.1)]) == (0.5, 0.5)
++
++
++def test_crop_leaves_more_room_above_the_face_than_below_when_space_is_tight() -> None:
++    face = (0.2, 0.2, 0.8, 0.55)
++    window = _window(PORTRAIT, LANDSCAPE, [face])
++    assert face[1] - window[1] > window[3] - face[3] > 0
++
++
++def test_crop_moves_sideways_for_wide_images() -> None:
++    face = (0.05, 0.2, 0.2, 0.5)
++    window = _window((1920, 1080), (544, 960), [face])
++    assert window[0] < face[0] and window[2] > face[2]
++
++
++def test_second_face_counts_only_if_similar_in_size_and_it_fits() -> None:
++    first, second = (0.2, 0.05, 0.4, 0.2), (0.6, 0.25, 0.8, 0.4)
++    both = _window(PORTRAIT, LANDSCAPE, [first, second])
++    assert both[1] <= first[1] and both[3] >= second[3]
++    alone = crop_centering(PORTRAIT, LANDSCAPE, [first])
++    assert crop_centering(PORTRAIT, LANDSCAPE, [first, (0.6, 0.35, 0.65, 0.4)]) == alone
++    assert crop_centering(PORTRAIT, LANDSCAPE, [first, (0.6, 0.8, 0.8, 0.95)]) == alone
++
++
++def test_parse_boxes() -> None:
++    assert parse_boxes("") == []
++    assert parse_boxes("0,0.1,0.5,0.6;0.2,0.2,0.3,0.3") == [(0.0, 0.1, 0.5, 0.6), (0.2, 0.2, 0.3, 0.3)]
++    with pytest.raises(ValueError, match="expected x0,y0,x1,y1"):
++        parse_boxes("0.5,0,0.1,1")
++
++
++def test_damaged_latent_cache_is_a_miss_and_writes_are_complete(tmp_path) -> None:
++    from fastvideo.mlx_runtime.wan22_i2v import _load_cached, _save_cached
++
++    path, latents = tmp_path / "a.npy", np.arange(1000, dtype=np.float32)
++    assert _load_cached(path) is None
++    _save_cached(path, latents)
++    np.testing.assert_array_equal(_load_cached(path), latents)
++    path.write_bytes(path.read_bytes()[:300])
++    assert _load_cached(path) is None
++    path.write_bytes(b"")
++    assert _load_cached(path) is None
++    assert [f.name for f in tmp_path.iterdir()] == ["a.npy"]
++
++
++@pytest.mark.parametrize("outcome", ["complete", "source fails", "encoder fails"])
++def test_export_publishes_only_complete_videos(outcome, tmp_path) -> None:
++    from argparse import Namespace
++
++    from examples.inference.basic.mlx_wan22_generate import _export_lean
++
++    encoder = tmp_path / "encoder"
++    encoder.write_text('#!/bin/bash\ncat > "$7"\n' + ("echo broken >&2; exit 3" if outcome == "encoder fails" else ""))
++    encoder.chmod(0o755)
++
++    def frames():
++        for index in range(4):
++            if outcome == "source fails" and index == 2:
++                raise KeyError("lost")
++            yield np.zeros((16, 16, 3), np.uint8)
++
++    output = tmp_path / "out" / "clip.mp4"
++    output.parent.mkdir()
++    output.write_bytes(b"older clip")
++    args = Namespace(fast=False, upscale=1.0, output_size=None, fps=24, output_fps=24, vtpost=encoder, output_path=output)
++    if outcome == "complete":
++        _export_lean(frames(), 16, 16, args, 4)
++        assert output.stat().st_size == 4 * 16 * 16 * 4
++    else:
++        with pytest.raises(KeyError if outcome == "source fails" else RuntimeError, match="lost|broken"):
++            _export_lean(frames(), 16, 16, args, 4)
++        assert output.read_bytes() == b"older clip"
++    assert [f.name for f in output.parent.iterdir()] == ["clip.mp4"]
++
++
++@pytest.mark.parametrize("factor, output_fps", [(1, 24), (1, 48), (2, 24), (2, 32), (2, 64), (4, 24), (4, 48), (4, 60)])
++def test_export_keeps_the_duration_at_every_rate(factor, output_fps, monkeypatch, tmp_path) -> None:
++    from argparse import Namespace
++
++    from examples.inference.basic.mlx_wan22_generate import _export_lean
++    from fastvideo.mlx_runtime import rife_fast
++    from fastvideo.mlx_runtime.rife_interp import aligned_keyframe_count
++
++    monkeypatch.setattr(rife_fast, "_load", lambda: (32, lambda image: image, lambda a, b, fa, fb, when: a))
++    encoder = tmp_path / "encoder"
++    encoder.write_text('#!/bin/bash\necho "$3" > "$7.fps"\ncat > "$7"\nmv "$7.fps" "$(dirname "$7")/fps"\n')
++    encoder.chmod(0o755)
++    args = Namespace(fast=factor > 1, fast_factor=factor, fast_sharpen=0.0, upscale=1.0, output_size=None, fps=24,
++                     output_fps=output_fps, vtpost=encoder, output_path=tmp_path / "clip.mp4")
++    keyframes = aligned_keyframe_count(121, factor)
++    _export_lean(iter([np.zeros((16, 16, 3), np.uint8)] * keyframes), 16, 16, args, 121)
++    assert args.output_path.stat().st_size == (5 * output_fps + 1) * 16 * 16 * 4
++    assert (tmp_path / "fps").read_text().strip() == str(output_fps)
+diff --git a/fastvideo/tests/mlx/test_wan22_lean.py b/fastvideo/tests/mlx/test_wan22_lean.py
+new file mode 100644
+index 0000000..99f8ff2
+--- /dev/null
++++ b/fastvideo/tests/mlx/test_wan22_lean.py
+@@ -0,0 +1,167 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Parity tests for the lean Wan2.2 forward and fused RIFE kernels (no downloads)."""
++
++from __future__ import annotations
++
++import numpy as np
++import pytest
++
++mx = pytest.importorskip("mlx.core")
++
++from fastvideo.mlx_runtime.rife_fast import resize, warp  # noqa: E402
++from fastvideo.mlx_runtime.wan22 import MLXWan22DiT, MLXWan22TransformerBlock  # noqa: E402
++from fastvideo.mlx_runtime.wan22_fast import fast_forward  # noqa: E402
++from fastvideo.mlx_runtime.wan22_sample import sample_wan22_dmd  # noqa: E402
++from fastvideo.third_party.rife_mlx.model.warplayer import warp as reference_warp  # noqa: E402
++from fastvideo.third_party.rife_mlx.ops.interpolate import interpolate_bilinear  # noqa: E402
++
++HEADS, HEAD_DIM, FFN, CHANNELS, TEXT, FREQ = 2, 12, 48, 4, 16, 8
++DIM = HEADS * HEAD_DIM
++FRAMES, HEIGHT, WIDTH = 3, 4, 6
++TOKENS_PER_FRAME = (HEIGHT // 2) * (WIDTH // 2)
++
++
++def _tiny_model() -> MLXWan22DiT:
++    rng = np.random.default_rng(0)
++
++    def rand(*shape, scale=0.1):
++        return mx.array((rng.standard_normal(shape) * scale).astype(np.float32))
++
++    def dense(weights, name, inputs, outputs):
++        weights[f"{name}.weight"], weights[f"{name}.bias"] = rand(outputs, inputs), rand(outputs)
++
++    blocks = []
++    for _ in range(2):
++        w = {"scale_shift_table": rand(1, 6, DIM)}
++        for prefix in ("", "attn2."):
++            for name in ("to_q", "to_k", "to_v", "to_out"):
++                dense(w, prefix + name, DIM, DIM)
++            for name in ("norm_q", "norm_k"):
++                w[f"{prefix}{name}.weight"] = 1 + rand(DIM)
++        dense(w, "ffn.fc_in", DIM, FFN)
++        dense(w, "ffn.fc_out", FFN, DIM)
++        w["self_attn_residual_norm.norm.weight"], w["self_attn_residual_norm.norm.bias"] = 1 + rand(DIM), rand(DIM)
++        blocks.append(MLXWan22TransformerBlock(w, dim=DIM, ffn_dim=FFN, num_heads=HEADS, eps=1e-6))
++    top = {"scale_shift_table": rand(1, 2, DIM)}
++    dense(top, "patch_embedding", CHANNELS * 4, DIM)
++    dense(top, "condition_embedder.time_embedder.linear_1", FREQ, DIM)
++    dense(top, "condition_embedder.time_embedder.linear_2", DIM, DIM)
++    dense(top, "condition_embedder.time_proj", DIM, 6 * DIM)
++    dense(top, "condition_embedder.text_embedder.linear_1", TEXT, DIM)
++    dense(top, "condition_embedder.text_embedder.linear_2", DIM, DIM)
++    dense(top, "proj_out", DIM, CHANNELS * 4)
++    config = {"num_attention_heads": HEADS, "attention_head_dim": HEAD_DIM, "freq_dim": FREQ,
++              "patch_size": (1, 2, 2), "out_channels": CHANNELS, "eps": 1e-6}
++    return MLXWan22DiT(top, blocks, config)
++
++
++def _inputs():
++    rng = np.random.default_rng(1)
++    latents = mx.array(rng.standard_normal((1, CHANNELS, FRAMES, HEIGHT, WIDTH)).astype(np.float32))
++    text = mx.array(rng.standard_normal((1, 5, TEXT)).astype(np.float32))
++    angles = np.repeat(rng.uniform(0, 6, (FRAMES * TOKENS_PER_FRAME, HEAD_DIM // 2)), 2, axis=1).astype(np.float32)
++    return latents, text, mx.array(np.cos(angles)), mx.array(np.sin(angles))
++
++
++@pytest.mark.parametrize("compiled", [False, True])
++def test_fast_forward_matches_reference(compiled) -> None:
++    model = _tiny_model()
++    latents, text, cos, sin = _inputs()
++    frame_t = mx.array([[0.0, 700.0, 700.0]])
++    reference = model(latents, text, mx.repeat(frame_t, TOKENS_PER_FRAME, axis=1), (cos, sin))
++
++    def forward(*args):
++        return fast_forward(model, *args)
++
++    out = (mx.compile(forward) if compiled else forward)(latents, text, frame_t, cos, sin)
++    np.testing.assert_allclose(np.array(out), np.array(reference), atol=2e-3)
++
++
++def test_fast_forward_rejects_per_token_timesteps() -> None:
++    latents, text, cos, sin = _inputs()
++    with pytest.raises(ValueError, match="fast_forward needs"):
++        fast_forward(_tiny_model(), latents, text, mx.zeros((1, FRAMES * TOKENS_PER_FRAME)), cos, sin)
++
++
++@pytest.mark.parametrize("conditioned", [False, True])
++def test_sampler_passes_one_timestep_per_frame(conditioned) -> None:
++    latents, text, cos, sin = _inputs()
++    seen = []
++
++    def forward(x, _text, timesteps, *_):
++        seen.append(np.array(timesteps))
++        return x
++
++    sample_wan22_dmd(_tiny_model(), text, latents, (cos, sin), frame_forward=forward,
++                     first_frame_latents=mx.zeros((1, CHANNELS, 1, HEIGHT, WIDTH)) if conditioned else None)
++    assert len(seen) == 3
++    for timesteps in seen:
++        assert timesteps.shape == (1, FRAMES)
++        assert (timesteps[0, 0] == 0) == conditioned
++        assert (timesteps[0, 1:] > 0).all()
++
++
++def test_warp_matches_reference() -> None:
++    rng = np.random.default_rng(2)
++    image = mx.array(rng.random((1, 24, 40, 3)).astype(np.float32))
++    flow = mx.array((rng.standard_normal((1, 24, 40, 2)) * 6).astype(np.float32))
++    np.testing.assert_allclose(np.array(warp(image, flow)), np.array(reference_warp(image, flow)), atol=1e-4)
++
++
++@pytest.mark.parametrize("scale", [0.25, 0.5, 1, 2, 4])
++def test_resize_matches_reference(scale) -> None:
++    image = mx.array(np.random.default_rng(3).random((1, 32, 48, 5)).astype(np.float32))
++    reference = interpolate_bilinear(image, scale_factor=scale, align_corners=False)
++    np.testing.assert_allclose(np.array(resize(image, scale)), np.array(reference), atol=1e-5)
++
++
++@pytest.mark.parametrize("frames", [3, 9])
++def test_streamed_taehv_matches_reference(frames, monkeypatch, tmp_path) -> None:
++    import torch
++
++    from fastvideo.mlx_runtime import taehv_fast, wan_vae
++
++    rng = np.random.default_rng(4)
++    channels = (256, 128, 64, 64)
++    shapes = {"1": (256, 48, 3), "22": (12, 64, 3)}
++    for stage, (blocks, grow, stride, out_conv) in enumerate(taehv_fast._STAGES):
++        c, following = channels[stage], channels[stage + 1]
++        for block in blocks:
++            shapes |= {f"{block}.conv.0": (c, 2 * c, 3), f"{block}.conv.2": (c, c, 3), f"{block}.conv.4": (c, c, 3)}
++        shapes |= {f"{grow}.conv": (c * stride, c, 1), str(out_conv): (following, c, 3)}
++    state = {}
++    for name, (out, inputs, kernel) in shapes.items():
++        weight = rng.standard_normal((out, inputs, kernel, kernel)) / (inputs**0.5 * kernel)
++        state[f"decoder.{name}.weight"] = torch.from_numpy(weight.astype(np.float32))
++        if name not in ("7.conv", "13.conv", "19.conv", "8", "14", "20"):
++            state[f"decoder.{name}.bias"] = torch.full((out,), 0.02)
++    state["decoder.22.bias"] += 0.4
++    checkpoint = tmp_path / "taehv.pth"
++    torch.save(state, checkpoint)
++    monkeypatch.setattr(wan_vae, "ensure_taehv_checkpoint", lambda **_: checkpoint)
++
++    latents = rng.standard_normal((1, 48, frames, 4, 6)).astype(np.float32)
++    reference = wan_vae.decode_latents_taehv_mlx(latents)[0] * 255
++    streamed = np.stack(list(taehv_fast.stream_decode(latents, chunk=4)))
++    assert streamed.shape == (4 * frames - 3, 64, 96, 3)
++    assert reference.std() > 1
++    np.testing.assert_allclose(streamed, reference, atol=1.5)
++
++
++@pytest.mark.parametrize("count", [1, 2, 9])
++@pytest.mark.parametrize("step", ["1/2", "1/4", "3/8", "3/16", "3/4", "1/5"])
++def test_interpolation_stream_is_evenly_spaced_and_keeps_originals(count, step, monkeypatch) -> None:
++    from fractions import Fraction
++
++    from fastvideo.mlx_runtime import rife_fast
++
++    monkeypatch.setattr(rife_fast, "_load", lambda: (32, lambda image: image, lambda a, b, fa, fb, when: a + (b - a) * when))
++    frames = [np.full((20, 30, 3), 20 * i, dtype=np.uint8) for i in range(count)]
++    step = Fraction(step)
++    out = list(rife_fast.interpolate(iter(frames), step))
++    assert len(out) == (count - 1) // step + 1
++    np.testing.assert_allclose([int(f[0, 0, 0]) for f in out], [float(20 * i * step) for i in range(len(out))], atol=1)
++    for i, frame in enumerate(out):
++        if (i * step).denominator == 1:
++            assert frame is not None and (frame == frames[int(i * step)]).all()
++    assert all(f.shape == (20, 30, 3) for f in out)
+diff --git a/fastvideo/tests/mlx/test_wan22_long.py b/fastvideo/tests/mlx/test_wan22_long.py
+new file mode 100644
+index 0000000..89c033a
+--- /dev/null
++++ b/fastvideo/tests/mlx/test_wan22_long.py
+@@ -0,0 +1,103 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Unit tests for chained Wan2.2 clips (no model weights)."""
++
++from __future__ import annotations
++
++import numpy as np
++import pytest
++
++mx = pytest.importorskip("mlx.core")
++
++from fastvideo.mlx_runtime.wan22_long import ANCHOR_GAP, color_stats, extend, match_colors, sample_pass  # noqa: E402
++from fastvideo.mlx_runtime.wan22_sample import build_wan22_dmd_schedule, sample_wan22_dmd  # noqa: E402
++
++LENGTH, TOKENS = 4, 6
++SHAPE = (1, 4, LENGTH, 4, 6)
++PER_PASS = 4 * LENGTH - 3
++
++
++def _latent(value, frames=1):
++    return mx.full((1, 4, frames, 4, 6), value, dtype=mx.float32)
++
++
++def _run(keyframes, home=True, texts=("only",)):
++    """Chain with fakes; returns the frames and what the model saw at the first step of each pass."""
++    seen, encoded = [], []
++
++    def forward(x, text, timesteps, cos, _sin):
++        seen.append((np.array(x), text, np.array(timesteps)[0], np.array(cos)[::TOKENS, 0]))
++        return x * 0
++
++    def decode(latents):
++        base = 60 + 10 * len(encoded)
++        ramp = np.linspace(0, 40, 8 * 8 * 3).reshape(8, 8, 3)
++        return iter([(base + i + ramp).astype(np.uint8) for i in range(4 * latents.shape[2] - 3)])
++
++    def encode(frame):
++        encoded.append(frame)
++        return _latent(3.0)
++
++    schedule, timesteps = build_wan22_dmd_schedule([1000, 500])
++    position = mx.repeat(mx.arange(LENGTH + ANCHOR_GAP), TOKENS)[:, None]
++    frames = list(extend(forward=forward, texts=texts, noise=lambda: mx.zeros(SHAPE), rope=(position, position),
++                         schedule=schedule, timesteps=timesteps, start=_latent(1.0),
++                         home=_latent(2.0) if home else None, encode=encode, decode=decode, keyframes=keyframes,
++                         rng=np.random.default_rng(0), stats={}))
++    return frames, seen[::2], encoded
++
++
++def test_single_pass_matches_the_regular_sampler() -> None:
++    class Model:
++        patch_size = (1, 2, 2)
++
++    def forward(x, _text, timesteps, *_):
++        return x * 0.5 + timesteps[:, None, :, None, None].astype(x.dtype) / 1000
++
++    noise = mx.array(np.random.default_rng(1).standard_normal(SHAPE).astype(np.float32))
++    image = _latent(0.7)
++    reference = sample_wan22_dmd(Model(), None, noise, (None, None), first_frame_latents=image, seed=3,
++                                 frame_forward=forward)
++    schedule, timesteps = build_wan22_dmd_schedule()
++    out = sample_pass(forward, None, noise, (None, None), schedule, timesteps, {0: image}, np.random.default_rng(3))
++    np.testing.assert_array_equal(np.array(out), np.array(reference))
++
++
++@pytest.mark.parametrize("keyframes", [1, PER_PASS, PER_PASS + 1, 3 * PER_PASS])
++def test_length_is_exact_and_no_pass_is_wasted(keyframes) -> None:
++    frames, passes, encoded = _run(keyframes)
++    assert len(frames) == keyframes
++    assert len(passes) == 1 + max(0, -(-(keyframes - PER_PASS) // (PER_PASS - 1)))
++    assert len(encoded) == len(passes) - 1
++
++
++def test_later_passes_see_the_start_image_and_every_second_one_returns_to_it() -> None:
++    _, passes, _ = _run(3 * PER_PASS - 2)
++    first, second, third = ((x[0, 0, :, 0, 0], t, p) for x, _, t, p in passes)
++    assert first[0][0] == 1 and (first[1] == 0).tolist() == [True, False, False, False]
++    assert first[2].tolist() == [0, 1, 2, 3]
++    assert second[0][[0, 1, -1]].tolist() == [1, 3, 2]
++    assert (second[1] == 0).tolist() == [True, True, False, False, True]
++    assert second[2].tolist() == [0, *range(ANCHOR_GAP, ANCHOR_GAP + LENGTH)]
++    assert (third[1] == 0).tolist() == [True, True, False, False, False]
++
++
++def test_free_mode_never_returns() -> None:
++    _, passes, _ = _run(3 * PER_PASS - 2, home=False)
++    assert all(t[-1] > 0 for _, _, t, _ in passes)
++
++
++def test_prompts_are_spread_over_the_passes() -> None:
++    _, passes, _ = _run(1 + 4 * (PER_PASS - 1), texts=("a", "b"))
++    assert [text for _, text, _, _ in passes] == ["a", "a", "b", "b"]
++
++
++def test_colors_are_restored_by_the_end_of_each_pass() -> None:
++    frames, _, encoded = _run(2 * PER_PASS - 1)
++    for frame in (encoded[0], frames[-1]):
++        np.testing.assert_allclose(color_stats(frame)[0], color_stats(frames[0])[0], atol=1.0)
++
++
++def test_match_colors_is_identity_at_zero() -> None:
++    frame = np.random.default_rng(0).integers(0, 256, (16, 16, 3), dtype=np.uint8)
++    other = color_stats(255 - frame)
++    assert np.abs(match_colors(frame, color_stats(frame), other, 0.0).astype(int) - frame).max() <= 1
