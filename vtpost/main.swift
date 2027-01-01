@@ -1,3 +1,5 @@
+// Copyright (C) 2027 Charaf Zellou
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Apple VideoToolbox export: raw BGRA frames on stdin -> mp4, one frame at a time.
 //   vtpost WIDTH HEIGHT FPS SCALE(1|1.5|2) OUT_WIDTH OUT_HEIGHT OUTPUT.mp4 [MBPS]
 // SCALE is Apple's ML super resolution; the result is then resampled to OUT_WIDTH x OUT_HEIGHT.

@@ -2,6 +2,8 @@
 # Installs everything inside this folder. Safe to run again: finished steps are skipped.
 #   ./setup.sh               full install (about 34 GB of downloads, 21 GB kept)
 #   ./setup.sh --no-models   code and Python environment only, enough to run the tests
+# Copyright (C) 2027 Charaf Zellou
+# SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"

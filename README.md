@@ -10,8 +10,10 @@ It runs Wan2.2 5B through the MLX runtime of [FastVideo](https://github.com/hao-
 make it faster and add image-to-video, longer clips and higher frame rates. This is an independent project, not an
 official FastVideo release.
 
-> **Non-commercial model.** The code here is Apache 2.0, but the model weights that `setup.sh` downloads are licensed
-> CC BY-NC-SA 4.0. See [THIRD_PARTY.md](THIRD_PARTY.md).
+**[Read how it was made, with animated benchmarks](https://charafzellou.github.io/fastmetal-video/)**
+
+> **Non-commercial model.** The code here is free software under the AGPL 3.0 or later, but the video model that
+> `setup.sh` downloads is licensed CC BY-NC-SA 4.0. See [License](#license).
 
 ## What you need
 
@@ -106,4 +108,37 @@ Single runs, rounded. The first clip also loads the model, and a new prompt or i
 - [Contributing](CONTRIBUTING.md): tests, and changing the FastVideo patch
 - [Third-party code and models](THIRD_PARTY.md)
 
-Licensed under [Apache 2.0](LICENSE).
+## Credits
+
+This project builds on the work of others:
+
+- [FastVideo](https://github.com/hao-ai-lab/FastVideo) by Hao AI Lab: the engine that generates the video. `setup.sh`
+  downloads it and applies our changes from `patches/fastvideo.patch`
+- [Wan2.2](https://github.com/Wan-Video/Wan2.2) by the Wan team: the original video model
+- [Wan2.2-TI2V-5B-Turbo](https://github.com/quanhaol/Wan2.2-TI2V-5B-Turbo) by quanhaol: the faster version used here
+- [Practical-RIFE](https://github.com/hzwer/Practical-RIFE) by hzwer, and its
+  [MLX port](https://github.com/xocialize/rife-mlx) by xocialize: frame interpolation
+- [TAEHV](https://github.com/madebyollin/taehv) by madebyollin: the fast video decoder
+
+## License
+
+Copyright (C) 2027 Charaf Zellou
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [GNU Affero General Public License](LICENSE)
+for more details.
+
+In short: you can use, change and share it. If you share it, or let others use a modified version over a network, you
+must offer them the source code under the same license.
+
+Some parts have other licenses:
+
+- **The FastVideo patch** (`patches/fastvideo.patch`) is under [Apache 2.0](LICENSES/Apache-2.0.txt), like FastVideo.
+- **The models** are not included and keep their own licenses. The video model is **non-commercial**
+  (CC BY-NC-SA 4.0). Details: [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Version 0.1.0 was released under Apache 2.0.

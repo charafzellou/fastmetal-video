@@ -1,3 +1,5 @@
+# Copyright (C) 2027 Charaf Zellou
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Convert quanhaol/Wan2.2-TI2V-5B-Turbo (model.pt) to an int8 FastMetal checkpoint. Run by setup.sh.
 
 Every source tensor must be mapped and every target filled, otherwise this fails:

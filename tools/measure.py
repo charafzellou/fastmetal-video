@@ -1,3 +1,5 @@
+# Copyright (C) 2027 Charaf Zellou
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Usage: measure.py IMAGE CLIP.mp4 [CLIP.mp4 ...]  -> one line per clip.
 
 psnr0   first frame vs the cropped start image (dB, higher = closer)

@@ -1,3 +1,5 @@
+# Copyright (C) 2027 Charaf Zellou
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for the worker, clips.py and the web page. No models needed: .venv/bin/python -m pytest"""
 import http.client
 import io

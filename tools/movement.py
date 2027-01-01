@@ -1,3 +1,5 @@
+# Copyright (C) 2027 Charaf Zellou
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Usage: movement.py CLIP.mp4 [...]  -> how far things travel per second of video.
 
 Optical flow on frames 1/6 s apart, in percent of the frame height per second.

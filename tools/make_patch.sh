@@ -1,5 +1,7 @@
 #!/bin/bash
 # Rewrites patches/fastvideo.patch from the changes in FastVideo/. Leaves that clone's index alone.
+# Copyright (C) 2027 Charaf Zellou
+# SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT/FastVideo"

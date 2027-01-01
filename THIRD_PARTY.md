@@ -1,6 +1,7 @@
 # Third-party code and models
 
-The code in this repository is licensed under [Apache 2.0](LICENSE). It contains no model weights. `setup.sh` downloads
+The code in this repository is licensed under the [GNU AGPL 3.0 or later](LICENSE), except for the FastVideo patch
+described below. It contains no model weights. `setup.sh` downloads
 the following from their original sources.
 
 | What | Used for | License |
@@ -15,7 +16,8 @@ The license of the Turbo weights is stated in its GitHub repository; its Hugging
 converts those weights to 8-bit MLX on your Mac. The converted copy is under the same license: if you share it, credit
 the authors, keep the license, and do not use it commercially.
 
-`patches/fastvideo.patch` contains modified and new files for FastVideo, under FastVideo's Apache 2.0 license.
+`patches/fastvideo.patch` contains modified and new files for FastVideo, under FastVideo's
+[Apache 2.0](LICENSES/Apache-2.0.txt) license.
 
 `examples/fox.jpg` and `examples/demo.webp` were generated with Wan2.2-TI2V-5B-Turbo. No photograph is included.
 

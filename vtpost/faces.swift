@@ -1,3 +1,5 @@
+// Copyright (C) 2027 Charaf Zellou
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Apple Vision face detection: faces IMAGE
 // Prints one "x0,y0,x1,y1" line per face, largest first, as fractions of the upright image (origin top left).
 import Foundation

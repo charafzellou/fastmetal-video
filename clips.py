@@ -1,3 +1,5 @@
+# Copyright (C) 2027 Charaf Zellou
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Describes a clip and makes it. Shared by animate.sh and the web page.
 
 animate.sh calls main(); run ./animate.sh without arguments for its usage.
